@@ -1,0 +1,25 @@
+#!/bin/sh
+# Every check that needs no browser and no AWS: types, unit tests, the synth assertions, both
+# token verifiers, and the list of verdicts the two verifiers must agree on.
+# The browser checks are separate (they load a machine): npm run test:browser
+set -eu
+cd "$(dirname "$0")/.."
+
+echo "== TypeScript: build, types, tests"
+npm run build
+npm run typecheck
+npm test
+
+echo "== Python: format, lint, types, tests"
+(cd python && uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run pytest -q)
+
+echo "== Go: format, vet, tests with the race detector"
+# GOWORK=off: a go.work above this checkout must not change which module is tested.
+test -z "$(gofmt -l go)" || { echo "gofmt would change:"; gofmt -l go; exit 1; }
+GOWORK=off go vet ./...
+GOWORK=off go test -race -count=1 ./go/...
+
+echo "== Go and Python agree on every shared verdict"
+scripts/cross-check
+
+echo "All checks passed."

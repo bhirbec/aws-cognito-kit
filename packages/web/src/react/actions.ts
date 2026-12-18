@@ -42,24 +42,27 @@ export function useAuthAction<I, O>(run: (client: AuthClient, input: I) => Promi
   const client = useAuthClient();
   const [state, setState] = useState<ActionState<O>>(IDLE);
   const pending = useRef<Promise<ActionOutcome<O>> | null>(null);
-  // Bumped by reset and unmount: an outcome from before either has nowhere to go.
-  const epoch = useRef(0);
+  // An outcome has nowhere to go once the component is gone, or once reset has forgotten it.
+  const mounted = useRef(false);
+  const resets = useRef(0);
   const runRef = useRef(run);
   runRef.current = run;
 
-  useEffect(
-    () => () => {
-      epoch.current++;
-    },
-    [],
-  );
+  /* A flag rather than a counter: StrictMode unmounts and remounts once on purpose, and a call
+     started from an effect in between must still deliver to the component that remains. */
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const submit = useCallback(
     (input: I): Promise<ActionOutcome<O>> => {
       if (pending.current) return pending.current;
-      const started = epoch.current;
+      const started = resets.current;
       const settle = (next: ActionState<O>): void => {
-        if (epoch.current === started) setState(next);
+        if (mounted.current && resets.current === started) setState(next);
       };
       setState({ status: 'submitting', error: null, data: null });
       const promise: Promise<ActionOutcome<O>> = runRef
@@ -85,7 +88,7 @@ export function useAuthAction<I, O>(run: (client: AuthClient, input: I) => Promi
   );
 
   const reset = useCallback(() => {
-    epoch.current++;
+    resets.current++;
     pending.current = null;
     setState(IDLE);
   }, []);

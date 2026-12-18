@@ -183,6 +183,18 @@ describe('sign-out', () => {
   });
 });
 
+describe('a build with no pool configured', () => {
+  it('does not throw while the page loads: each call fails with the reason, and the app shows signed out', async () => {
+    const client = createCognitoAuthClient({ userPoolId: '', userPoolClientId: '', refreshLeadSeconds: 0 });
+    clients.push(client);
+    const result = await settle(client.loadSession());
+    expect(result.status).toBe('unavailable');
+    expect(client.getState().status).toBe('anonymous');
+    await expect(settle(client.signIn({ username: 'ada', password: 'x' }))).rejects.toMatchObject({ name: 'AuthError' });
+    expect(cognito.requests).toEqual([]);
+  });
+});
+
 describe('sign-up, confirmation and recovery', () => {
   it('sign-up sends the attributes and reports where the code went', async () => {
     const client = makeClient();

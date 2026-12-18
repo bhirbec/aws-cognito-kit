@@ -120,12 +120,11 @@ describe('AuthProvider', () => {
   });
 
   it('useAuth outside a provider says what is missing', () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    // jsdom reports the render error on window as well; it is the one this test expects.
+    // React reports the render error too: to the console in 18, to window in 19. Both are expected.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const quiet = (event: ErrorEvent): void => event.preventDefault();
     window.addEventListener('error', quiet);
     expect(() => render(<Who />)).toThrow(/needs an <AuthProvider>/);
     window.removeEventListener('error', quiet);
-    expect(errors).toHaveBeenCalled();
   });
 });

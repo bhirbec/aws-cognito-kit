@@ -1,0 +1,38 @@
+/* The demo page's own styles. Nothing here is part of the kit. */
+body {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+.demo {
+  /* This page follows the device unless ?scheme says otherwise, and the forms follow the page. */
+  color-scheme: light dark;
+  min-height: 100vh;
+  padding: 1rem;
+  box-sizing: border-box;
+  background: light-dark(#f4f1ea, #101014);
+  color: light-dark(#222222, #e8e8e8);
+}
+.demo[data-scheme='light'] {
+  color-scheme: light;
+}
+.demo[data-scheme='dark'] {
+  color-scheme: dark;
+}
+.demo-banner {
+  max-width: 60rem;
+  margin: 0 auto 1rem;
+  font-size: 0.9rem;
+}
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  justify-items: center;
+  align-items: start;
+}
+.demo-native {
+  max-width: 60rem;
+  margin: 1.5rem auto 0;
+}

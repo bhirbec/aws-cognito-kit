@@ -1,5 +1,5 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { StrictMode, useEffect, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthClient } from '../../src/core/index.js';
@@ -75,6 +75,24 @@ describe('the flow hooks', () => {
     release();
     await expect(outcome).resolves.toMatchObject({ ok: true });
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('a call started from an effect lands under StrictMode, with one request', async () => {
+    const { backend, client } = world();
+    const email = 'new@example.com';
+    await client.signUp({ username: email, password: 'Pw-123456' });
+    const code = backend.sentCodes.at(-1)!.code;
+
+    // What a confirmation page does: confirm on load, from the link's parameters.
+    const Confirm = () => {
+      const confirm = useConfirmSignUp();
+      const { submit } = confirm;
+      useEffect(() => void submit({ username: email, code }), [submit]);
+      return <p>{confirm.status}</p>;
+    };
+    render(<StrictMode><AuthProvider client={client}><Confirm /></AuthProvider></StrictMode>);
+    await waitFor(() => expect(screen.getByRole('paragraph').textContent).toBe('success'));
+    expect(backend.calls.confirmSignUp).toBe(1);
   });
 
   it('reset forgets the outcome, including one still on its way', async () => {

@@ -1,0 +1,24 @@
+/* Two looks from one component API. The default look needs nothing; "arcade" is this block of
+   variables and nothing else. Each value gives a light and a dark colour, so the theme follows
+   the page's colour scheme like the default does. */
+.theme-arcade {
+  --ack-color-bg: light-dark(#fff6e5, #1b0f33);
+  --ack-color-text: light-dark(#2a1245, #f6edff);
+  --ack-color-muted: light-dark(#5e4a78, #c3b1e1);
+  --ack-color-border: light-dark(#2a1245, #b9a2ff);
+  --ack-color-input-bg: light-dark(#ffffff, #0f0820);
+  --ack-color-primary: light-dark(#6a1bd1, #39ff9d);
+  --ack-color-on-primary: light-dark(#ffffff, #0b1a12);
+  --ack-color-danger: light-dark(#b00045, #ff7aa8);
+  --ack-color-success: light-dark(#0b6b3a, #39ff9d);
+  --ack-font-family: 'Courier New', ui-monospace, monospace;
+  --ack-radius: 0px;
+  --ack-border-width: 3px;
+  --ack-control-height: 3rem;
+  --ack-shadow: 6px 6px 0 light-dark(#2a1245, #39ff9d);
+}
+
+/* A slot class, for the one thing no variable covers. It comes after the kit's stylesheet. */
+.pill-button {
+  border-radius: 999px;
+}

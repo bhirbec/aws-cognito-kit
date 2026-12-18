@@ -52,6 +52,42 @@
   text-transform: none;
 }
 
+/* Every part starts from the same blank: a page that styles bare elements (`input`, `button`,
+   `p`, `label`, `li`…) cannot restyle them, because one class outweighs an element. Each part's
+   own rule, below, then says what it is. */
+.ack-header,
+.ack-title,
+.ack-description,
+.ack-alert,
+.ack-field,
+.ack-label,
+.ack-input-group,
+.ack-input,
+.ack-toggle,
+.ack-hint,
+.ack-error,
+.ack-rules,
+.ack-rule,
+.ack-button,
+.ack-secondary-button,
+.ack-spinner,
+.ack-footer {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-decoration: none;
+  text-transform: inherit;
+  list-style: none;
+}
+
 /* The palette follows the page's color-scheme unless the form, or an ancestor, names one. */
 [data-ack-theme='light'] .ack-root {
   color-scheme: light;
@@ -314,8 +350,9 @@
   color: var(--ack-_muted);
   font-size: 0.9375em;
 }
-/* Zero specificity: the links are the app's own, so any rule of the app's wins. */
-:where(.ack-footer) a {
+/* Zero specificity, the whole selector: the links are the app's own, so any rule of the app's
+   wins, even a bare `a`. */
+:where(.ack-footer a) {
   color: var(--ack-_primary);
 }
 

@@ -14,3 +14,6 @@ playwright-report/
 .env.*
 !.env.example
 .DS_Store
+# Copied into each npm package by its prepack script.
+packages/*/LICENSE
+packages/*/THIRD_PARTY_NOTICES.md

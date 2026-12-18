@@ -55,14 +55,16 @@ describe('styles.css', () => {
   });
 
   it('every selector is scoped to the kit: nothing outside a kit form can match', () => {
-    const stray = all.filter((s) => !/^(\.ack-|\[data-ack-theme='(light|dark|system)'\] \.ack-root$|:where\(\.ack-)/.test(s));
+    const stray = all.filter((s) => !/^(\.ack-|\[data-ack-theme='(light|dark|system)'\] \.ack-root$|:where\(\.ack-[^)]*\)$)/.test(s));
     expect(stray).toEqual([]);
   });
 
   it('never styles a bare element, the root or the page', () => {
     expect(all.filter((s) => /(^|[\s>+~,])(html|body|\*|:root)\b/.test(s))).toEqual([]);
-    // The one element selector is for links the app puts in the footer, at zero specificity.
-    expect(all.filter((s) => /(^|[\s>+~])[a-z]/.test(s.replace(/:where\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, '').trimStart()) || s.endsWith(' a'))).toEqual([':where(.ack-footer) a']);
+    // The one element named anywhere is the links the app puts in the footer, inside a :where().
+    const naming = all.filter((s) => /(^|[\s>+~(])[a-z][\w-]*($|[\s>+~.:\[)])/.test(s.replace(/\[[^\]]*\]/g, '').replace(/::?[\w-]+(\([^)]*\))?/g, (m) => (m.startsWith(':where') ? m : ''))));
+    expect(naming).toEqual([':where(.ack-footer a)']);
+    expect(specificity(':where(.ack-footer a)')).toEqual([0, 0, 0]);
   });
 
   it('stays at one class, or one class plus a state: no id, no deep chain to out-specify', () => {

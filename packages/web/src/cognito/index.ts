@@ -93,10 +93,16 @@ export function createCognitoBackend(config: CognitoBackendConfig): AuthBackend 
     },
 
     subscribe(listener) {
-      return auth().listen((payload) => {
-        // A failed refresh is not an identity change: the next session check classifies it.
-        if (payload.event !== 'tokenRefresh_failure') listener(payload.event);
-      });
+      try {
+        return auth().listen((payload) => {
+          // A failed refresh is not an identity change: the next session check classifies it.
+          if (payload.event !== 'tokenRefresh_failure') listener(payload.event);
+        });
+      } catch {
+        // A pool id missing from the build must not take the page down as it loads: every
+        // call then rejects with the library's own explanation, and the app shows signed out.
+        return () => undefined;
+      }
     },
 
     dispose() {
