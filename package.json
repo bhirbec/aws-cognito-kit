@@ -1,0 +1,19 @@
+{
+  "name": "aws-cognito-kit-repo",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "examples/web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w aws-cognito-kit -w aws-cognito-kit-cdk",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test -w aws-cognito-kit -w aws-cognito-kit-cdk",
+    "test:browser": "npm run test:browser -w aws-cognito-kit-example-web",
+    "check": "scripts/check"
+  }
+}

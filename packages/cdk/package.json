@@ -1,0 +1,49 @@
+{
+  "name": "aws-cognito-kit-cdk",
+  "version": "0.1.0",
+  "description": "An AWS CDK construct for an Amazon Cognito user pool with safe defaults: retained by default, caller-owned SES, a least-privilege confirmation-link email, and one config output for the apps that use it.",
+  "keywords": ["cognito", "aws", "cdk", "construct", "auth"],
+  "license": "MIT",
+  "author": "Benoit Hirbec",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhirbec/aws-cognito-kit.git",
+    "directory": "packages/cdk"
+  },
+  "bugs": {
+    "url": "https://github.com/bhirbec/aws-cognito-kit/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "aws-cognito-kit-config": "bin/aws-cognito-kit-config.js"
+  },
+  "files": ["dist", "bin", "lambda", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepack": "npm run build && cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md ."
+  },
+  "peerDependencies": {
+    "aws-cdk-lib": "^2.272.0",
+    "constructs": "^10.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.4.2",
+    "typescript": "^5.6.0",
+    "vitest": "^5.1.2"
+  }
+}

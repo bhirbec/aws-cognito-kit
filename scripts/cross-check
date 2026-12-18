@@ -1,0 +1,11 @@
+#!/bin/sh
+# The Go and Python verifiers must give the same verdict for the same token. Python builds the
+# list and checks it; the same file then goes to the Go tests.
+set -eu
+cd "$(dirname "$0")/.."
+
+vectors="$(mktemp -d)/vectors.json"
+(cd python && uv run --quiet python -m tests.vectors "$vectors" && uv run --quiet pytest -q tests/test_vectors.py)
+# GOWORK=off: a go.work above this checkout must not change which module is tested.
+GOWORK=off COGNITO_KIT_VECTORS="$vectors" go test -count=1 -run 'TestSharedVerdicts' -v ./go/cognitojwt | grep -E '^(=== RUN|--- (PASS|FAIL|SKIP)|PASS|FAIL|ok)' | grep -vE '^=== RUN' | sed -n '1,200p'
+rm -rf "$(dirname "$vectors")"

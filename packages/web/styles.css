@@ -1,0 +1,329 @@
+/*
+ * aws-cognito-kit: the forms' default look.
+ *
+ * Theme it with the public --ack-* variables, set on the form or on any ancestor. Every selector
+ * starts with .ack- (or the kit's own data-ack-theme attribute) and weighs one class, or one
+ * class and a state: no element or :root rule, no id, no !important. Nothing outside a kit form
+ * is touched. docs/styling.md is the contract.
+ */
+
+.ack-root {
+  /* Private: the public variables with their defaults. Components read only these. */
+  --ack-_bg: var(--ack-color-bg, light-dark(#ffffff, #17191e));
+  --ack-_text: var(--ack-color-text, light-dark(#1a1d23, #eceef2));
+  --ack-_muted: var(--ack-color-muted, light-dark(#566070, #a7b0be));
+  --ack-_border: var(--ack-color-border, light-dark(#868e9c, #727b8a));
+  --ack-_input-bg: var(--ack-color-input-bg, light-dark(#ffffff, #0f1115));
+  --ack-_primary: var(--ack-color-primary, light-dark(#1d5bd8, #8ab4ff));
+  --ack-_on-primary: var(--ack-color-on-primary, light-dark(#ffffff, #0b1220));
+  --ack-_danger: var(--ack-color-danger, light-dark(#b3261e, #ff8a80));
+  --ack-_success: var(--ack-color-success, light-dark(#1b6e3c, #7ddc9f));
+  --ack-_focus: var(--ack-color-focus, var(--ack-_primary));
+  --ack-_font: var(--ack-font-family, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
+  --ack-_font-size: var(--ack-font-size, 1rem);
+  --ack-_radius: var(--ack-radius, 0.5rem);
+  --ack-_space: var(--ack-space, 0.25rem);
+  --ack-_control: var(--ack-control-height, 2.75rem);
+  --ack-_width: var(--ack-max-width, 24rem);
+  --ack-_padding: var(--ack-padding, clamp(1rem, 5vw, 1.5rem));
+  --ack-_border-width: var(--ack-border-width, 1px);
+  --ack-_shadow: var(--ack-shadow, none);
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--ack-_space) * 4);
+  width: 100%;
+  max-width: var(--ack-_width);
+  margin: 0;
+  padding: var(--ack-_padding);
+  border: var(--ack-_border-width) solid color-mix(in srgb, var(--ack-_border) 45%, transparent);
+  border-radius: calc(var(--ack-_radius) * 1.5);
+  background: var(--ack-_bg);
+  box-shadow: var(--ack-_shadow);
+  color: var(--ack-_text);
+  font-family: var(--ack-_font);
+  font-size: var(--ack-_font-size);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+}
+
+/* The palette follows the page's color-scheme unless the form, or an ancestor, names one. */
+[data-ack-theme='light'] .ack-root {
+  color-scheme: light;
+}
+[data-ack-theme='dark'] .ack-root {
+  color-scheme: dark;
+}
+[data-ack-theme='system'] .ack-root {
+  color-scheme: light dark;
+}
+.ack-root[data-ack-theme='light'] {
+  color-scheme: light;
+}
+.ack-root[data-ack-theme='dark'] {
+  color-scheme: dark;
+}
+.ack-root[data-ack-theme='system'] {
+  color-scheme: light dark;
+}
+
+.ack-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ack-_space);
+  margin: 0;
+}
+
+.ack-title {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 1.375em;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.ack-description {
+  margin: 0;
+  color: var(--ack-_muted);
+  font-size: 0.9375em;
+}
+
+.ack-alert {
+  box-sizing: border-box;
+  margin: 0;
+  padding: calc(var(--ack-_space) * 2.5) calc(var(--ack-_space) * 3);
+  border: 1px solid currentColor;
+  border-radius: var(--ack-_radius);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--ack-_text);
+  font-size: 0.9375em;
+}
+.ack-alert[data-kind='error'] {
+  color: var(--ack-_danger);
+}
+.ack-alert[data-kind='success'] {
+  color: var(--ack-_success);
+}
+
+.ack-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--ack-_space) * 1.5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.ack-label {
+  display: block;
+  margin: 0;
+  padding: 0;
+  color: var(--ack-_text);
+  font: inherit;
+  font-size: 0.875em;
+  font-weight: 600;
+}
+
+.ack-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--ack-_control);
+  margin: 0;
+  padding: 0 calc(var(--ack-_space) * 3);
+  border: 1px solid var(--ack-_border);
+  border-radius: var(--ack-_radius);
+  background: var(--ack-_input-bg);
+  box-shadow: none;
+  color: var(--ack-_text);
+  font: inherit;
+  /* Below 16px, iOS zooms the page when the field takes focus. */
+  font-size: max(16px, 1em);
+  letter-spacing: inherit;
+  text-transform: none;
+  appearance: none;
+}
+.ack-input::placeholder {
+  color: var(--ack-_muted);
+  opacity: 1;
+}
+.ack-input:focus-visible {
+  border-color: var(--ack-_focus);
+  outline: 2px solid var(--ack-_focus);
+  outline-offset: 1px;
+}
+.ack-input[aria-invalid='true'] {
+  border-color: var(--ack-_danger);
+}
+.ack-input:read-only {
+  opacity: 0.7;
+}
+
+.ack-input-group {
+  position: relative;
+  display: flex;
+}
+.ack-input-group .ack-input {
+  padding-inline-end: calc(var(--ack-_space) * 17);
+}
+
+.ack-toggle {
+  box-sizing: border-box;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  min-width: calc(var(--ack-_space) * 15);
+  margin: 0;
+  padding: 0 calc(var(--ack-_space) * 3);
+  border: 0;
+  border-radius: var(--ack-_radius);
+  background: transparent;
+  color: var(--ack-_primary);
+  font: inherit;
+  font-size: 0.875em;
+  font-weight: 600;
+  letter-spacing: inherit;
+  text-transform: none;
+  cursor: pointer;
+  appearance: none;
+}
+.ack-toggle:focus-visible {
+  outline: 2px solid var(--ack-_focus);
+  outline-offset: -2px;
+}
+
+.ack-hint {
+  margin: 0;
+  color: var(--ack-_muted);
+  font-size: 0.8125em;
+}
+
+.ack-error {
+  margin: 0;
+  color: var(--ack-_danger);
+  font-size: 0.8125em;
+  font-weight: 500;
+}
+
+.ack-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--ack-_space) calc(var(--ack-_space) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ack-rule {
+  position: relative;
+  margin: 0;
+  padding: 0 0 0 1.25em;
+  color: var(--ack-_muted);
+}
+.ack-rule::before {
+  content: '○';
+  position: absolute;
+  inset-inline-start: 0;
+}
+.ack-rule[data-met='true'] {
+  color: var(--ack-_success);
+}
+.ack-rule[data-met='true']::before {
+  content: '✓';
+}
+
+.ack-button,
+.ack-secondary-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--ack-_space) * 2);
+  width: 100%;
+  min-height: var(--ack-_control);
+  margin: 0;
+  padding: calc(var(--ack-_space) * 2) calc(var(--ack-_space) * 4);
+  border: 1px solid transparent;
+  border-radius: var(--ack-_radius);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
+  text-decoration: none;
+  text-transform: none;
+  cursor: pointer;
+  appearance: none;
+}
+.ack-button {
+  background: var(--ack-_primary);
+  color: var(--ack-_on-primary);
+}
+.ack-secondary-button {
+  background: transparent;
+  color: var(--ack-_primary);
+}
+.ack-button:hover {
+  filter: brightness(1.08);
+}
+.ack-secondary-button:hover {
+  background: color-mix(in srgb, var(--ack-_primary) 10%, transparent);
+}
+.ack-button:focus-visible,
+.ack-secondary-button:focus-visible {
+  outline: 2px solid var(--ack-_focus);
+  outline-offset: 2px;
+}
+.ack-button[aria-disabled='true'],
+.ack-secondary-button[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.ack-spinner {
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: ack-spin 0.7s linear infinite;
+}
+@keyframes ack-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ack-spinner {
+    animation-duration: 3s;
+  }
+}
+
+.ack-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: calc(var(--ack-_space) * 2) calc(var(--ack-_space) * 4);
+  margin: 0;
+  color: var(--ack-_muted);
+  font-size: 0.9375em;
+}
+/* Zero specificity: the links are the app's own, so any rule of the app's wins. */
+:where(.ack-footer) a {
+  color: var(--ack-_primary);
+}
+
+.ack-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
