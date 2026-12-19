@@ -6,7 +6,7 @@ Email-and-password sign-in on an Amazon Cognito user pool, for the four places a
 |---|---|---|
 | Browser | A session that stays fresh and never mistakes an outage for a logout, with sign-in, sign-up, confirmation and password recovery | `aws-cognito-kit` (npm), framework-free |
 | React | A provider, a guard, headless hooks, and optional themeable forms | `aws-cognito-kit/react`, `aws-cognito-kit/ui` |
-| Infrastructure | A CDK construct for the pool, its app client and a confirmation-link email | `aws-cognito-kit-cdk` (npm) |
+| Infrastructure | A CDK construct for the pool, its app client, and a confirmation-link email or your own code emails | `aws-cognito-kit-cdk` (npm) |
 | Servers | Token verification with one list of refusal codes | Go `…/go/cognitojwt`, Python `aws_cognito_kit` |
 
 It was extracted from a production app, and it is small on purpose. What it does not do is listed
@@ -85,6 +85,10 @@ const auth = new CognitoAuth(stack, 'Auth', {
 - **SES stays yours.** `email` names an identity that already exists. The construct creates no
   identity, no DNS record and requests no production access. Without `email`, Cognito's own
   capped sender is used.
+- **Your own code emails.** `codeEmails: { signUp, resendCode, forgotPassword }` gives each email a
+  subject and an HTML body in which `{{code}}` stands for the code; a message left out stays
+  Cognito's. It needs `email` (Cognito applies custom messages only when SES sends), and it and
+  `confirmationLinkEmail` exclude each other: a pool has one CustomMessage trigger.
 - **The email trigger can write logs and nothing else**, and runs on Node.js 24.
 - **One output for every consumer.** The stack publishes its ids as one JSON output, and
   `npx aws-cognito-kit-config --stack <name> --env VITE_POOL_ID=userPoolId --merge app/.env`

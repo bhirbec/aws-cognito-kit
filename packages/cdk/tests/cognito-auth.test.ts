@@ -1,7 +1,10 @@
-import { App, RemovalPolicy, SecretValue, Stack } from 'aws-cdk-lib';
+import { App, AssetStaging, RemovalPolicy, SecretValue, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { CognitoAuth, type CognitoAuthProps } from '../src';
@@ -203,6 +206,62 @@ describe('the confirmation-link email', () => {
   });
 });
 
+describe('code emails', () => {
+  const EMAIL = { fromEmail: 'noreply@example.com', sesVerifiedDomain: 'example.com' };
+  const SIGN_UP = { subject: 'Confirm your account', html: '<p>Your code: <b>{{code}}</b></p>' };
+  const RESET = { subject: 'Reset your password', html: '<p>Reset code: {{code}}</p>' };
+  /** The templates.json the trigger's code asset was staged from. */
+  const templatesOf = (auth: CognitoAuth): Record<string, { subject: string; html: string }> => {
+    const staging = auth.codeEmailFunction!.node.findAll().find((c): c is AssetStaging => c instanceof AssetStaging)!;
+    return JSON.parse(fs.readFileSync(path.join(staging.sourcePath, 'templates.json'), 'utf8'));
+  };
+
+  it('adds one CustomMessage trigger on a current runtime, with a role that writes logs and nothing more', () => {
+    const { template, auth } = synth({ email: EMAIL, codeEmails: { signUp: SIGN_UP, forgotPassword: RESET } });
+    const fn = only(template, 'AWS::Lambda::Function');
+    expect(fn.resource.Properties).toMatchObject({ Runtime: 'nodejs24.x', Handler: 'index.handler', MemorySize: 128, Timeout: 10 });
+    expect(fn.resource.Properties).not.toHaveProperty('Environment');
+    template.hasResourceProperties('AWS::Cognito::UserPool', { LambdaConfig: { CustomMessage: { 'Fn::GetAtt': [fn.id, 'Arn'] } } });
+    const { resource } = only(template, 'AWS::IAM::Role');
+    expect(resource.Properties.ManagedPolicyArns).toEqual([
+      { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':iam::aws:policy/service-role/AWSLambdaBasicExecutionRole']] },
+    ]);
+    template.resourceCountIs('AWS::IAM::Policy', 0);
+    expect(auth.codeEmailFunction).toBeDefined();
+    expect(auth.confirmationEmailFunction).toBeUndefined();
+  });
+
+  it('bundles the templates by trigger source, the resend email defaulting to the sign-up one', () => {
+    const { auth } = synth({ email: EMAIL, codeEmails: { signUp: SIGN_UP, forgotPassword: RESET } });
+    expect(templatesOf(auth)).toEqual({
+      CustomMessage_SignUp: SIGN_UP,
+      CustomMessage_ResendCode: SIGN_UP,
+      CustomMessage_ForgotPassword: RESET,
+    });
+    const own = { subject: 'A new code', html: '{{code}}' };
+    expect(templatesOf(synth({ email: EMAIL, codeEmails: { signUp: SIGN_UP, resendCode: own } }).auth)).toEqual({
+      CustomMessage_SignUp: SIGN_UP,
+      CustomMessage_ResendCode: own,
+    });
+  });
+
+  it('gives the same asset for the same templates, and another for others', () => {
+    const asset = (emails: CognitoAuthProps['codeEmails']) => only(synth({ email: EMAIL, codeEmails: emails }).template, 'AWS::Lambda::Function').resource.Properties.Code.S3Key;
+    expect(asset({ signUp: SIGN_UP })).toBe(asset({ signUp: SIGN_UP }));
+    expect(asset({ signUp: SIGN_UP })).not.toBe(asset({ signUp: { ...SIGN_UP, subject: 'Other' } }));
+  });
+
+  it('refuses an email with no code, a code in the subject, no subject, an empty set, a body Cognito would drop, both triggers, or no SES', () => {
+    expect(() => synth({ email: EMAIL, codeEmails: { signUp: { subject: 'Hi', html: '<p>Welcome</p>' } } })).toThrow(/must contain \{\{code\}\}/);
+    expect(() => synth({ email: EMAIL, codeEmails: { forgotPassword: { subject: 'Code {{code}}', html: '{{code}}' } } })).toThrow(/not the subject/);
+    expect(() => synth({ email: EMAIL, codeEmails: { signUp: { subject: ' ', html: '{{code}}' } } })).toThrow(/needs a subject/);
+    expect(() => synth({ email: EMAIL, codeEmails: {} })).toThrow(/names no email/);
+    expect(() => synth({ email: EMAIL, codeEmails: { signUp: { subject: 'Hi', html: `{{code}}${'x'.repeat(20_000)}` } } })).toThrow(/20000 characters/);
+    expect(() => synth({ email: EMAIL, confirmationLinkEmail: LINK, codeEmails: { signUp: SIGN_UP } })).toThrow(/choose one/);
+    expect(() => synth({ codeEmails: { signUp: SIGN_UP } })).toThrow(/needs email/);
+  });
+});
+
 describe('taking over resources a stack already deployed', () => {
   const ids = {
     userPool: 'legacypool11DD6EA1',
@@ -396,6 +455,15 @@ describe('hostedSignIn: Google through the pool\'s Cognito domain', () => {
   it('runs beside the confirmation-link trigger, each on its own operation', () => {
     const { template } = synth({ hostedSignIn: HOSTED, confirmationLinkEmail: LINK });
     expect(Object.keys(only(template, 'AWS::Cognito::UserPool').resource.Properties.LambdaConfig).sort()).toEqual(['CustomMessage', 'PreSignUp']);
+  });
+
+  it('keeps the branded code emails: CustomMessage and PreSignUp side by side, the code emails\' logical IDs unchanged', () => {
+    const email = { fromEmail: 'noreply@example.com', sesVerifiedDomain: 'example.com' };
+    const codeEmails = { signUp: { subject: 'Your code', html: '<p>{{code}}</p>' } };
+    const without = synth({ email, codeEmails }).template;
+    const { template } = synth({ email, codeEmails, hostedSignIn: HOSTED });
+    expect(Object.keys(only(template, 'AWS::Cognito::UserPool').resource.Properties.LambdaConfig).sort()).toEqual(['CustomMessage', 'PreSignUp']);
+    expect(ids(template)).toEqual(expect.arrayContaining(ids(without)));
   });
 
   it('duplicateEmail allow adds no trigger', () => {
