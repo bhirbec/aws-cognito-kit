@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { CfnOutput, CfnResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
@@ -37,6 +40,30 @@ export interface ConfirmationLinkEmail {
   readonly roleName?: string;
 }
 
+/** One email: its subject, and an HTML body in which `{{code}}` stands for the code. */
+export interface CodeEmailTemplate {
+  readonly subject: string;
+  readonly html: string;
+}
+
+/**
+ * The app's own wording and look for the emails that carry a code, sent by a CustomMessage trigger
+ * the kit owns. A message left out stays as Cognito writes it.
+ */
+export interface CodeEmails {
+  /** The first sign-up code. */
+  readonly signUp?: CodeEmailTemplate;
+  /** A new sign-up code, asked for with "Send a new code". Default: `signUp`. */
+  readonly resendCode?: CodeEmailTemplate;
+  /** The code that resets a forgotten password. */
+  readonly forgotPassword?: CodeEmailTemplate;
+  /** Default Node.js 24. */
+  readonly runtime?: lambda.Runtime;
+  /** Physical names, for a function and role that already exist under them. Default: generated. */
+  readonly functionName?: string;
+  readonly roleName?: string;
+}
+
 /**
  * CloudFormation logical IDs to keep, when this construct takes over resources a stack already
  * deployed. A logical ID that changes makes CloudFormation create a new resource and delete the
@@ -64,6 +91,8 @@ export interface CognitoAuthProps {
   /** Default SRP only, so a password never travels. */
   readonly authFlows?: cognito.AuthFlow;
   readonly confirmationLinkEmail?: ConfirmationLinkEmail;
+  /** Branded code emails. A pool has one CustomMessage trigger, so this and `confirmationLinkEmail` exclude each other. */
+  readonly codeEmails?: CodeEmails;
   /** Anything else about the pool, applied over the kit's choices. A key set to `undefined` removes the kit's default for it. */
   readonly userPool?: Partial<cognito.UserPoolProps>;
   /** Anything else about the app client, applied the same way. */
@@ -106,6 +135,8 @@ export class CognitoAuth extends Construct {
   readonly client: cognito.UserPoolClient;
   /** The CustomMessage trigger, when `confirmationLinkEmail` is set. */
   readonly confirmationEmailFunction?: lambda.Function;
+  /** The CustomMessage trigger, when `codeEmails` is set. */
+  readonly codeEmailFunction?: lambda.Function;
   readonly config: AuthConfig;
 
   constructor(scope: Construct, id: string, props: CognitoAuthProps = {}) {
@@ -150,9 +181,17 @@ export class CognitoAuth extends Construct {
     this.userPool.applyRemovalPolicy(removalPolicy);
     this.client.applyRemovalPolicy(removalPolicy);
 
+    if (props.confirmationLinkEmail && props.codeEmails) {
+      throw new Error('CognitoAuth: confirmationLinkEmail and codeEmails both need the pool\'s one CustomMessage trigger: choose one.');
+    }
     if (props.confirmationLinkEmail) {
       this.confirmationEmailFunction = this.confirmationLink(props.confirmationLinkEmail, props.logicalIds);
     }
+    if (props.codeEmails && !props.email) {
+      // Cognito applies a custom message only when SES sends it (EmailSendingAccount DEVELOPER).
+      throw new Error('CognitoAuth: codeEmails needs email: Cognito\'s own sender ignores custom messages.');
+    }
+    if (props.codeEmails) this.codeEmailFunction = this.codeEmails(props.codeEmails);
 
     pin(this.userPool, props.logicalIds?.userPool);
     pin(this.client, props.logicalIds?.userPoolClient);
@@ -180,6 +219,45 @@ export class CognitoAuth extends Construct {
         value: Stack.of(this).toJsonString(this.config),
       });
     }
+  }
+
+  private codeEmails(emails: CodeEmails): lambda.Function {
+    const bySource: Record<string, CodeEmailTemplate | undefined> = {
+      CustomMessage_SignUp: emails.signUp,
+      CustomMessage_ResendCode: emails.resendCode ?? emails.signUp,
+      CustomMessage_ForgotPassword: emails.forgotPassword,
+    };
+    const templates: Record<string, CodeEmailTemplate> = {};
+    for (const [source, template] of Object.entries(bySource)) {
+      if (!template) continue;
+      const where = `CognitoAuth: codeEmails for ${source.replace('CustomMessage_', '')}`;
+      if (!template.subject.trim()) throw new Error(`${where} needs a subject.`);
+      if (template.subject.includes('{{code}}')) throw new Error(`${where}: the code goes in the body, not the subject.`);
+      if (!template.html.includes('{{code}}')) throw new Error(`${where}: the html must contain {{code}}, or the email carries no code.`);
+      if (template.html.replaceAll('{{code}}', '{####}').length > MAX_EMAIL_MESSAGE) {
+        throw new Error(`${where}: the html is over Cognito's ${MAX_EMAIL_MESSAGE} characters.`);
+      }
+      templates[source] = { subject: template.subject, html: template.html };
+    }
+    if (!Object.keys(templates).length) throw new Error('CognitoAuth: codeEmails names no email.');
+
+    // Like the confirmation-link trigger, it only rewrites the event it is handed: logs, nothing else.
+    const role = new iam.Role(this, 'CodeEmailRole', {
+      roleName: emails.roleName,
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
+    });
+    const fn = new lambda.Function(this, 'CodeEmail', {
+      functionName: emails.functionName,
+      runtime: emails.runtime ?? lambda.Runtime.NODEJS_24_X,
+      handler: 'index.handler',
+      code: lambda.Code.fromAsset(codeEmailAsset(templates)),
+      memorySize: 128,
+      timeout: Duration.seconds(10),
+      role,
+    });
+    this.userPool.addTrigger(cognito.UserPoolOperation.CUSTOM_MESSAGE, fn);
+    return fn;
   }
 
   private confirmationLink(email: ConfirmationLinkEmail, logicalIds: CognitoAuthLogicalIds = {}): lambda.Function {
@@ -226,6 +304,21 @@ export class CognitoAuth extends Construct {
     pin(this.userPool.node.tryFindChild('CustomMessageCognito'), logicalIds.confirmationEmailPermission);
     return fn;
   }
+}
+
+// Cognito's limit on a custom email message.
+const MAX_EMAIL_MESSAGE = 20_000;
+
+/** The trigger's code with its templates beside it, in a directory named by their hash, so a synth gives the same asset every time. */
+function codeEmailAsset(templates: Record<string, CodeEmailTemplate>): string {
+  const handler = fs.readFileSync(path.join(__dirname, '..', 'lambda', 'code-email', 'index.mjs'));
+  const json = JSON.stringify(templates);
+  const hash = createHash('sha256').update(handler).update(json).digest('hex').slice(0, 16);
+  const dir = path.join(os.tmpdir(), `aws-cognito-kit-code-email-${hash}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.mjs'), handler);
+  fs.writeFileSync(path.join(dir, 'templates.json'), json);
+  return dir;
 }
 
 const pin = (construct: Construct | undefined, logicalId: string | undefined): void => {
