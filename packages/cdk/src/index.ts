@@ -3,6 +3,8 @@ export {
   type AuthConfig,
   type CognitoAuthLogicalIds,
   type CognitoAuthProps,
+  type CodeEmails,
+  type CodeEmailTemplate,
   type ConfirmationLinkEmail,
   type SesEmail,
 } from './cognito-auth';
