@@ -13,7 +13,7 @@
     "build": "npm run build -w aws-cognito-kit -w aws-cognito-kit-cdk",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test -w aws-cognito-kit -w aws-cognito-kit-cdk",
-    "test:browser": "npm run test:browser -w aws-cognito-kit-example-web",
+    "test:browser": "npm run build -w aws-cognito-kit && npm run test:browser -w aws-cognito-kit-example-web",
     "check": "scripts/check"
   }
 }
