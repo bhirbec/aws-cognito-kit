@@ -117,7 +117,7 @@ describe('styles.css', () => {
   });
 
   it('gives every interactive part a visible keyboard focus style', () => {
-    for (const part of ['.ack-input', '.ack-button', '.ack-secondary-button', '.ack-toggle']) {
+    for (const part of ['.ack-input', '.ack-button', '.ack-secondary-button', '.ack-provider', '.ack-toggle']) {
       expect(all, part).toContain(`${part}:focus-visible`);
     }
     expect(css).not.toMatch(/outline:\s*(none|0)\b/);

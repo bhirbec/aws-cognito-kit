@@ -71,6 +71,13 @@ describe('env lines', () => {
     expect(renderEnv(['POOL=output:UserPoolId'], { UserPoolId: 'us-east-1_LEGACY' })).toEqual(['POOL=us-east-1_LEGACY']);
   });
 
+  it('reads the hosted sign-in domain of a pool that has one, and refuses it for one that has not', () => {
+    const oauth = { domain: 'https://example-app.auth.us-east-1.amazoncognito.com', providers: ['Google'] };
+    expect(renderEnv(['COGNITO_DOMAIN=oauth.domain'], { Config: JSON.stringify({ ...CONFIG, oauth }) })).toEqual([`COGNITO_DOMAIN=${oauth.domain}`]);
+    expect(() => renderEnv(['COGNITO_DOMAIN=oauth.domain'], OUTPUTS_FILE.auth)).toThrow(/not a field/);
+    expect(() => renderEnv(['X=oauth.providers'], { Config: JSON.stringify({ ...CONFIG, oauth }) })).toThrow(/not a field/);
+  });
+
   it('refuses an unknown field, a missing output and a malformed entry', () => {
     expect(() => renderEnv(['X=passwordPolicy'], OUTPUTS_FILE.auth)).toThrow(/not a field of the auth config/);
     expect(() => renderEnv(['X=nope'], OUTPUTS_FILE.auth)).toThrow(/not a field/);

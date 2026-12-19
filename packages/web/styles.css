@@ -70,6 +70,9 @@
 .ack-rule,
 .ack-button,
 .ack-secondary-button,
+.ack-providers,
+.ack-provider,
+.ack-divider,
 .ack-spinner,
 .ack-footer {
   box-sizing: border-box;
@@ -319,6 +322,70 @@
 .ack-secondary-button[aria-disabled='true'] {
   opacity: 0.7;
   cursor: progress;
+}
+
+/* Google's own button colours, light and dark (its sign-in branding guidelines); any other
+   provider looks like the secondary button. */
+.ack-providers {
+  display: grid;
+  gap: calc(var(--ack-_space) * 3);
+}
+.ack-provider {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--ack-_space) * 3);
+  width: 100%;
+  min-height: var(--ack-_control);
+  margin: 0;
+  padding: calc(var(--ack-_space) * 2) calc(var(--ack-_space) * 4);
+  border: 1px solid var(--ack-_border);
+  border-radius: var(--ack-_radius);
+  background: var(--ack-_input-bg);
+  color: var(--ack-_text);
+  font: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
+  text-decoration: none;
+  text-transform: none;
+  cursor: pointer;
+  appearance: none;
+}
+.ack-provider[data-provider='google'] {
+  border-color: light-dark(#747775, #8e918f);
+  background: light-dark(#ffffff, #131314);
+  color: light-dark(#1f1f1f, #e3e3e3);
+}
+.ack-provider:hover {
+  filter: brightness(0.96);
+}
+.ack-provider:focus-visible {
+  outline: 2px solid var(--ack-_focus);
+  outline-offset: 2px;
+}
+.ack-provider[aria-disabled='true'] {
+  opacity: 0.7;
+  cursor: progress;
+}
+.ack-provider-mark {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+}
+.ack-divider {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--ack-_space) * 3);
+  margin: 0;
+  color: var(--ack-_muted);
+  font-size: 0.875em;
+}
+.ack-divider::before,
+.ack-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid color-mix(in srgb, var(--ack-_border) 45%, transparent);
 }
 
 .ack-spinner {

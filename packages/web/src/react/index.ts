@@ -13,6 +13,7 @@ export {
   useResendSignUpCode,
   useResetPassword,
   useSignIn,
+  useSignInWithRedirect,
   useSignOut,
   useSignUp,
   type ActionOutcome,

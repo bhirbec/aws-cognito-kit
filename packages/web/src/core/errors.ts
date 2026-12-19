@@ -50,6 +50,13 @@ const MESSAGES: Record<string, string> = {
   TooManyRequestsException: 'Too many attempts. Wait a few minutes and try again.',
   TooManyFailedAttemptsException: 'Too many attempts. Wait a few minutes and try again.',
   PasswordResetRequiredException: 'Your password must be reset before you can sign in.',
+  // Sign-up already tells a taken email (UsernameExistsException); this says no more, nor which way it was created.
+  EmailInUse: 'An account with this email already exists. Sign in the way you created it: with its password, or with the same provider.',
+  EmailNotVerified: 'That account has not verified its email address, so it cannot be used to sign in here.',
+  FederatedSignInCancelled: 'Sign-in was cancelled. You can try again, or use your email and password.',
+  FederatedSignInExpired: 'That sign-in had expired or was started in another tab. Try again.',
+  FederatedSignInFailed: 'Sign-in did not complete. Try again.',
+  NotSupported: 'This way of signing in is not available here.',
   NetworkError: "Can't reach the sign-in service. Check your connection and try again.",
   RequestTimeoutError: "Can't reach the sign-in service. Check your connection and try again.",
   TypeError: "Can't reach the sign-in service. Check your connection and try again.",

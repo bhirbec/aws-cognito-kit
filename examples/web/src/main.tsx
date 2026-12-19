@@ -47,7 +47,9 @@ if (params.get('hostile')) {
 }
 
 const DEMO = { email: 'demo@example.com', password: 'Demo-pass-1' };
-const client = createAuthClient({ backend: createFakeBackend({ users: [DEMO] }) });
+const client = createAuthClient({ backend: createFakeBackend({ users: [DEMO], providers: ['Google'] }) });
+// The in-memory service records where "Continue with Google" would go and stays on the page.
+const GOOGLE = [{ id: 'Google' }];
 
 const State = () => {
   const { status, user } = useAuth();
@@ -65,13 +67,13 @@ createRoot(document.getElementById('root')!).render(
     <div className="demo" data-scheme={scheme}>
       <State />
       <div className="demo-grid">
-        <SignInForm className={theme} footer={<><a href="#forgot">Forgot your password?</a><a href="#signup">Create an account</a></>} />
-        <SignUpForm className={theme} />
+        <SignInForm className={theme} providers={GOOGLE} footer={<><a href="#forgot">Forgot your password?</a><a href="#signup">Create an account</a></>} />
+        <SignUpForm className={theme} providers={GOOGLE} />
         <ConfirmSignUpForm className={theme} email="new@example.com" />
         <ForgotPasswordForm className={theme} classNames={{ button: 'pill-button' }} />
         <ResetPasswordForm className={theme} email={DEMO.email} />
         <div data-ack-theme="dark" data-testid="dark-island">
-          <SignInForm className={theme} labels={{ signInTitle: 'Always dark' }} />
+          <SignInForm className={theme} providers={GOOGLE} labels={{ signInTitle: 'Always dark' }} />
         </div>
         <div style={{ ['--ack-color-primary' as string]: 'light-dark(#b45309, #fbbf24)', ['--ack-color-on-primary' as string]: 'light-dark(#ffffff, #1c1300)' }} data-testid="tinted">
           <SignInForm className={theme} labels={{ signInTitle: 'Tinted by an ancestor' }} />

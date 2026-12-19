@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 
-import { CfnOutput, CfnResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { CfnOutput, CfnResource, Duration, RemovalPolicy, type SecretValue, Stack } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -37,6 +37,43 @@ export interface ConfirmationLinkEmail {
   readonly roleName?: string;
 }
 
+/** Google as an identity provider of the pool. */
+export interface GoogleSignIn {
+  /** The OAuth client id of a Google Cloud "Web application" client. Public: it travels in every authorize URL. */
+  readonly clientId: string;
+  /** Its client secret, as a reference resolved at deploy time, such as `SecretValue.secretsManager(...)`. Never a literal. */
+  readonly clientSecret: SecretValue;
+  /** What Cognito asks Google for. Default `openid email`: enough for the email and whether Google verified it. */
+  readonly scopes?: string[];
+}
+
+/**
+ * Sign-in through identity providers the pool federates (Google), by the OAuth 2.0 authorization
+ * code grant with PKCE on the pool's Cognito domain. The browser side is
+ * `createCognitoAuthClient({ oauth })` in aws-cognito-kit. docs/federated-sign-in.md.
+ */
+export interface HostedSignIn {
+  /** The domain `<prefix>.auth.<region>.amazoncognito.com`. Its `/oauth2/idpresponse` is the redirect URI each provider must allow. */
+  readonly domainPrefix: string;
+  /** Every page Cognito may send a browser back to with a code: exact https URLs (http only for localhost). */
+  readonly callbackUrls: string[];
+  /** Every page Cognito's `/logout` may send a browser back to. Default none. */
+  readonly logoutUrls?: string[];
+  /** The scopes the app client may ask Cognito for. Default `openid email`. */
+  readonly scopes?: cognito.OAuthScope[];
+  readonly google: GoogleSignIn;
+  /**
+   * What happens when a first federated sign-in, or a password sign-up, would give an email a
+   * second account. `refuse` (the default) adds a PreSignUp trigger that refuses it, and refuses a
+   * provider's account whose email the provider has not verified; nothing is ever linked. `allow`
+   * adds no trigger, and Cognito keeps one user per provider identity.
+   */
+  readonly duplicateEmail?: 'refuse' | 'allow';
+  /** Physical names for the PreSignUp trigger's function and role. Default: generated. */
+  readonly signUpCheckFunctionName?: string;
+  readonly signUpCheckRoleName?: string;
+}
+
 /**
  * CloudFormation logical IDs to keep, when this construct takes over resources a stack already
  * deployed. A logical ID that changes makes CloudFormation create a new resource and delete the
@@ -64,6 +101,8 @@ export interface CognitoAuthProps {
   /** Default SRP only, so a password never travels. */
   readonly authFlows?: cognito.AuthFlow;
   readonly confirmationLinkEmail?: ConfirmationLinkEmail;
+  /** Federated sign-in (Google). Left out, the app client keeps OAuth off and the pool has no domain. */
+  readonly hostedSignIn?: HostedSignIn;
   /** Anything else about the pool, applied over the kit's choices. A key set to `undefined` removes the kit's default for it. */
   readonly userPool?: Partial<cognito.UserPoolProps>;
   /** Anything else about the app client, applied the same way. */
@@ -87,6 +126,8 @@ export interface AuthConfig {
     readonly requireDigits: boolean;
     readonly requireSymbols: boolean;
   };
+  /** With `hostedSignIn`: the pool's domain, `https://<prefix>.auth.<region>.amazoncognito.com`, and the identity providers its client offers. */
+  readonly oauth?: { readonly domain: string; readonly providers: string[] };
 }
 
 const DEFAULT_HTML =
@@ -106,6 +147,11 @@ export class CognitoAuth extends Construct {
   readonly client: cognito.UserPoolClient;
   /** The CustomMessage trigger, when `confirmationLinkEmail` is set. */
   readonly confirmationEmailFunction?: lambda.Function;
+  /** With `hostedSignIn`: the pool's domain and Google as its provider. */
+  readonly domain?: cognito.UserPoolDomain;
+  readonly google?: cognito.UserPoolIdentityProviderGoogle;
+  /** The PreSignUp trigger that keeps one account per email, unless `hostedSignIn.duplicateEmail` is `allow`. */
+  readonly signUpCheckFunction?: lambda.Function;
   readonly config: AuthConfig;
 
   constructor(scope: Construct, id: string, props: CognitoAuthProps = {}) {
@@ -135,20 +181,32 @@ export class CognitoAuth extends Construct {
       ...props.userPool,
     });
 
+    const hosted = props.hostedSignIn;
+    if (hosted) {
+      this.google = this.googleProvider(hosted.google);
+      this.domain = this.userPool.addDomain('Domain', {
+        cognitoDomain: { domainPrefix: hosted.domainPrefix },
+        // Said rather than left to Cognito's default: managed login needs the Essentials plan.
+        managedLoginVersion: cognito.ManagedLoginVersion.CLASSIC_HOSTED_UI,
+      });
+    }
+
     this.client = new cognito.UserPoolClient(this, 'Client', {
       userPool: this.userPool,
       userPoolClientName: props.clientName,
       authFlows: props.authFlows ?? { userSrp: true },
-      /* Sign-in is against the app's own forms, not hosted pages. This has to be said: with the
-         OAuth settings merely left out, CDK enables the implicit and code grants with an
+      /* Password sign-in is against the app's own forms, not hosted pages. This has to be said:
+         with the OAuth settings merely left out, CDK enables the implicit and code grants with an
          https://example.com callback. */
-      disableOAuth: true,
+      ...(hosted ? this.oauthClientSettings(hosted) : { disableOAuth: true }),
       preventUserExistenceErrors: true,
       ...props.client,
     });
+    // The client names Google by name, which exists only once the provider resource does.
+    if (this.google) this.client.node.addDependency(this.google);
 
-    this.userPool.applyRemovalPolicy(removalPolicy);
-    this.client.applyRemovalPolicy(removalPolicy);
+    for (const resource of [this.userPool, this.client, this.domain, this.google]) resource?.applyRemovalPolicy(removalPolicy);
+    if (hosted && (hosted.duplicateEmail ?? 'refuse') === 'refuse') this.signUpCheckFunction = this.signUpCheck(hosted);
 
     if (props.confirmationLinkEmail) {
       this.confirmationEmailFunction = this.confirmationLink(props.confirmationLinkEmail, props.logicalIds);
@@ -172,6 +230,9 @@ export class CognitoAuth extends Construct {
         requireDigits: passwordPolicy.requireDigits,
         requireSymbols: passwordPolicy.requireSymbols,
       },
+      ...(hosted && {
+        oauth: { domain: `https://${hosted.domainPrefix}.auth.${region}.amazoncognito.com`, providers: [GOOGLE] },
+      }),
     };
 
     if (props.configOutput ?? true) {
@@ -180,6 +241,70 @@ export class CognitoAuth extends Construct {
         value: Stack.of(this).toJsonString(this.config),
       });
     }
+  }
+
+  private googleProvider(google: GoogleSignIn): cognito.UserPoolIdentityProviderGoogle {
+    // A literal resolves to itself, and would sit in the template and in cdk.out for anyone to read.
+    const resolved: unknown = Stack.of(this).resolve(google.clientSecret);
+    if (typeof resolved === 'string' && !resolved.startsWith('{{resolve:')) {
+      throw new Error('CognitoAuth: hostedSignIn.google.clientSecret must be a deploy-time reference such as SecretValue.secretsManager, not a literal.');
+    }
+    return new cognito.UserPoolIdentityProviderGoogle(this, 'Google', {
+      userPool: this.userPool,
+      clientId: google.clientId,
+      clientSecretValue: google.clientSecret,
+      scopes: google.scopes ?? ['openid', 'email'],
+      // The two attributes a sign-in needs; nothing of the Google profile is copied.
+      attributeMapping: {
+        email: cognito.ProviderAttribute.GOOGLE_EMAIL,
+        emailVerified: cognito.ProviderAttribute.GOOGLE_EMAIL_VERIFIED,
+      },
+    });
+  }
+
+  private oauthClientSettings(hosted: HostedSignIn): Partial<cognito.UserPoolClientOptions> {
+    const urls = [...hosted.callbackUrls, ...(hosted.logoutUrls ?? [])];
+    if (!hosted.callbackUrls.length) throw new Error('CognitoAuth: hostedSignIn.callbackUrls is empty.');
+    for (const url of urls) {
+      if (!isRedirectUrl(url)) throw new Error(`CognitoAuth: ${url} is not an https URL (or http on localhost) without a fragment.`);
+    }
+    return {
+      oAuth: {
+        // The code grant only: no implicit grant, and no client credentials, for a public client.
+        flows: { authorizationCodeGrant: true },
+        scopes: hosted.scopes ?? [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL],
+        callbackUrls: hosted.callbackUrls,
+        logoutUrls: hosted.logoutUrls,
+      },
+      // Password sign-in goes through the API with SRP, which this list does not govern; leaving
+      // COGNITO out keeps the hosted pages from offering a second, unbranded password form.
+      supportedIdentityProviders: [cognito.UserPoolClientIdentityProvider.GOOGLE],
+    };
+  }
+
+  private signUpCheck(hosted: HostedSignIn): lambda.Function {
+    const role = new iam.Role(this, 'SignUpCheckRole', {
+      roleName: hosted.signUpCheckRoleName,
+      assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')],
+    });
+    const fn = new lambda.Function(this, 'SignUpCheck', {
+      functionName: hosted.signUpCheckFunctionName,
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: 'index.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '..', 'lambda', 'sign-up-check')),
+      memorySize: 128,
+      timeout: Duration.seconds(5),
+      role,
+    });
+    this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, fn);
+    /* Reading users by email on this pool is all it may do. A policy of its own rather than one on
+       the role: the pool names the function, so the role cannot also name the pool. */
+    new iam.Policy(this, 'SignUpCheckPolicy', {
+      roles: [role],
+      statements: [new iam.PolicyStatement({ actions: ['cognito-idp:ListUsers'], resources: [this.userPool.userPoolArn] })],
+    });
+    return fn;
   }
 
   private confirmationLink(email: ConfirmationLinkEmail, logicalIds: CognitoAuthLogicalIds = {}): lambda.Function {
@@ -227,6 +352,18 @@ export class CognitoAuth extends Construct {
     return fn;
   }
 }
+
+const GOOGLE = 'Google';
+
+const isRedirectUrl = (url: string): boolean => {
+  try {
+    const parsed = new URL(url);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+    return !parsed.hash && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && local));
+  } catch {
+    return false;
+  }
+};
 
 const pin = (construct: Construct | undefined, logicalId: string | undefined): void => {
   if (!logicalId) return;

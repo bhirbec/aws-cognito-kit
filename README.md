@@ -15,6 +15,7 @@ under [Scope](#scope).
 - [docs/architecture.md](docs/architecture.md): how the pieces fit, and why they are split this way
 - [docs/styling.md](docs/styling.md): theming the forms
 - [docs/verifying-tokens.md](docs/verifying-tokens.md): the server-side rules and error codes
+- [docs/federated-sign-in.md](docs/federated-sign-in.md): "Continue with Google", the construct, the browser and Google's console
 - [docs/adopting-an-existing-pool.md](docs/adopting-an-existing-pool.md): moving a live pool onto the construct without replacing it
 - [docs/testing.md](docs/testing.md): what is tested, with what, and what is not
 - [docs/research.md](docs/research.md): the facts this was built on, with sources and dates
@@ -52,7 +53,8 @@ import { AuthProvider, RequireAuth, useAuth, useSignIn } from 'aws-cognito-kit/r
 
 The kit has no router and no component library. `recheckKey` and `fallback` are where yours plug
 in. Build forms on the hooks (`useSignIn`, `useSignUp`, `useConfirmSignUp`,
-`useResendSignUpCode`, `useResetPassword`, `useConfirmResetPassword`, `useSignOut`) with whatever
+`useResendSignUpCode`, `useResetPassword`, `useConfirmResetPassword`, `useSignOut`,
+`useSignInWithRedirect`) with whatever
 markup you already have, or use the ready-made ones:
 
 ```tsx
@@ -110,14 +112,17 @@ that would accept too much. In Node, use AWS's own
 ## Scope
 
 Covered: sign-in (SRP), sign-up, confirmation by code or by emailed link, resending the code,
-password reset, sign-out with refresh-token revocation, silent refresh, cross-tab sync.
+password reset, sign-out with refresh-token revocation, silent refresh, cross-tab sync, and
+**sign-in with Google** through the pool's Cognito domain (code grant with PKCE, one account per
+email, never linked: [docs/federated-sign-in.md](docs/federated-sign-in.md)). Google's OAuth client
+is still made by hand in Google's console.
 
 Not covered, and not hidden: **MFA** (TOTP, SMS, email codes), **passkeys**, a **forced new
-password** for admin-created users, **social and managed (hosted) login**, changing a password
-while signed in, profile editing and account deletion. A sign-in that needs one of these returns
-`{ status: 'unsupported', step }` rather than hanging, and the construct's `userPool` and `client`
-props pass any Cognito setting through, but the kit has no flow or test for them. Google sign-in
-in particular still needs an OAuth client made by hand in Google's console.
+password** for admin-created users, **managed login** (the Essentials plan's hosted pages),
+providers other than Google, **linking** a Google identity to a password account, changing a
+password while signed in, profile editing and account deletion. A sign-in that needs one of these
+returns `{ status: 'unsupported', step }` rather than hanging, and the construct's `userPool` and
+`client` props pass any Cognito setting through, but the kit has no flow or test for them.
 
 Authorization (who may do what) is the app's: the kit says who someone is.
 

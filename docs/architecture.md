@@ -26,7 +26,7 @@ Choices that could have gone the other way:
 - **A Go library at all.** The Go verifier could have stayed a fix inside its one known consumer.
   It is a package because the rules it enforces (which token, which client) are exactly the ones
   that were missing there, and the cheapest way to keep two verifiers honest is to test them
-  against the same tokens: `scripts/cross-check` builds 56 tokens in Python and requires the Go
+  against the same tokens: `scripts/cross-check` builds 59 tokens in Python and requires the Go
   package to reach the same verdict, with the same code, for each. That check found three
   disagreements while this was written (docs/testing.md).
 - **Go uses the standard library only.** Cognito signs with RS256 and nothing else, so the

@@ -3,8 +3,13 @@ import { useAuthClient, useSignUp } from '../react/index.js';
 import { withLabels, type Labels } from './labels.js';
 import { PasswordRules } from './password-rules.js';
 import { Alert, Field, FormShell, SubmitButton, useFields, type FormProps } from './parts.js';
+import { ProviderButtons, type Provider } from './providers.js';
 
 export interface SignUpFormProps extends FormProps {
+  /** "Continue with …" buttons above the password form, shown when the client federates a provider. */
+  providers?: Provider[];
+  /** A path on this site the provider's sign-in comes back to. */
+  returnTo?: string;
   labels?: Partial<Labels>;
   /** The account exists and, unless `result.status` is `done`, waits for its email confirmation. */
   onSuccess?: (result: SignUpResult, email: string) => void;
@@ -43,6 +48,9 @@ export function SignUpForm(props: SignUpFormProps) {
     <FormShell {...props} name="sign-up" title={labels.signUpTitle} state={action.status} onSubmit={() => void submit()}>
       {action.error ? (
         <Alert kind="error" classNames={props.classNames}>{describeError(action.error, props.errorMessages)}</Alert>
+      ) : null}
+      {props.providers ? (
+        <ProviderButtons providers={props.providers} returnTo={props.returnTo} labels={props.labels} classNames={props.classNames} errorMessages={props.errorMessages} />
       ) : null}
       <Field
         {...fields.bind('email')}

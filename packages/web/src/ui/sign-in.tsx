@@ -4,8 +4,13 @@ import { describeError, looksLikeEmail } from '../core/index.js';
 import { useSignIn } from '../react/index.js';
 import { withLabels, type Labels } from './labels.js';
 import { Alert, Field, FormShell, SubmitButton, useFields, type FormProps } from './parts.js';
+import { ProviderButtons, type Provider } from './providers.js';
 
 export interface SignInFormProps extends FormProps {
+  /** "Continue with …" buttons above the password form, shown when the client federates a provider. */
+  providers?: Provider[];
+  /** A path on this site the provider's sign-in comes back to. */
+  returnTo?: string;
   defaultEmail?: string;
   labels?: Partial<Labels>;
   /** The user is signed in. Navigate to wherever they were going. */
@@ -46,6 +51,9 @@ export function SignInForm(props: SignInFormProps) {
         <Alert kind="error" classNames={props.classNames}>{describeError(action.error, props.errorMessages)}</Alert>
       ) : notice ? (
         <Alert kind="error" classNames={props.classNames}>{notice}</Alert>
+      ) : null}
+      {props.providers ? (
+        <ProviderButtons providers={props.providers} returnTo={props.returnTo} labels={props.labels} classNames={props.classNames} errorMessages={props.errorMessages} />
       ) : null}
       <Field
         {...fields.bind('email')}

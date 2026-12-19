@@ -66,7 +66,8 @@
     "prepack": "npm run build && cp ../../LICENSE ../../THIRD_PARTY_NOTICES.md ."
   },
   "dependencies": {
-    "amazon-cognito-identity-js": "^10.0.3"
+    "amazon-cognito-identity-js": "^10.0.3",
+    "oidc-client-ts": "^3.5.0"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"

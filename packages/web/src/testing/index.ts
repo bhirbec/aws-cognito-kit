@@ -1,8 +1,10 @@
+import { AuthError } from '../core/index.js';
 import type {
   AuthBackend,
   BackendEvent,
   BackendTokens,
   CodeDelivery,
+  RedirectResult,
 } from '../core/index.js';
 
 /* An in-memory sign-in service for tests and demos. It behaves like a user pool as far as the
@@ -15,6 +17,8 @@ export interface FakeUser {
   /** Defaults to true. An unconfirmed user must confirm before signing in. */
   confirmed?: boolean;
   sub?: string;
+  /** The provider this account came from (`Google`), for an account with no password. */
+  provider?: string;
 }
 
 export interface FakeBackendOptions {
@@ -26,7 +30,12 @@ export interface FakeBackendOptions {
   refreshThresholdSeconds?: number;
   /** The clock, in milliseconds. */
   now?: () => number;
+  /** Providers it federates, such as `['Google']`: with any, it has `signInWithRedirect` and `completeRedirect`. */
+  providers?: string[];
 }
+
+/** What the provider says when the browser comes back: who signed in, or why not. */
+export type FakeProviderAnswer = { email: string; emailVerified?: boolean } | { error: string; description?: string };
 
 type Method = keyof Omit<AuthBackend, 'subscribe' | 'dispose'>;
 
@@ -48,6 +57,10 @@ export interface FakeBackend extends AuthBackend {
   /** Every code "emailed", newest last. */
   readonly sentCodes: { username: string; code: string; kind: 'signUp' | 'resetPassword' }[];
   readonly users: FakeUser[];
+  /** Every redirect sign-in started, as the browser would have left for it. */
+  readonly redirects: { provider: string; returnTo?: string }[];
+  /** The callback URL the browser comes back to from the latest redirect, carrying `answer`. Applies the kit trigger's rules: one account per email, verified emails only. */
+  callbackUrl(answer: FakeProviderAnswer): string;
 }
 
 const coded = (code: string, message: string): Error => Object.assign(new Error(message), { name: code });
@@ -73,15 +86,18 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
   const sentCodes: FakeBackend['sentCodes'] = [];
   const calls = {
     fetchSession: 0, signIn: 0, signUp: 0, confirmSignUp: 0, resendSignUpCode: 0,
-    resetPassword: 0, confirmResetPassword: 0, signOut: 0, refresh: 0,
+    resetPassword: 0, confirmResetPassword: 0, signOut: 0, refresh: 0, signInWithRedirect: 0, completeRedirect: 0,
   };
+  const redirects: FakeBackend['redirects'] = [];
+  const answers = new Map<string, { answer: FakeProviderAnswer; provider: string; returnTo?: string }>();
 
   let offline = false;
   let stored: { user: FakeUser; tokens: BackendTokens; exp: number; refreshRevoked: boolean } | null = null;
   let serial = 0;
 
+  // Password accounts only: an account from a provider has no password to match.
   const find = (username: string): FakeUser | undefined =>
-    users.find((u) => u.email.toLowerCase() === username.trim().toLowerCase());
+    users.find((u) => !u.provider && u.email.toLowerCase() === username.trim().toLowerCase());
 
   const mint = (user: FakeUser): { tokens: BackendTokens; exp: number } => {
     const iat = Math.floor(now() / 1000);
@@ -124,10 +140,55 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
     stored = { user, ...mint(user), refreshRevoked: false };
   }
 
+  const redirectMethods = options.providers?.length
+    ? {
+        async signInWithRedirect({ provider, returnTo }: { provider: string; returnTo?: string }) {
+          await enter('signInWithRedirect');
+          if (!options.providers!.includes(provider)) throw coded('InvalidParameterException', `No provider ${provider}.`);
+          redirects.push({ provider, returnTo });
+        },
+        async completeRedirect(url: string): Promise<RedirectResult> {
+          await enter('completeRedirect', false);
+          const state = new URL(url).searchParams.get('state') ?? '';
+          const pending = answers.get(state);
+          answers.delete(state);
+          const failed = (code: string, message: string): RedirectResult => ({ status: 'failed', error: new AuthError(code, message), returnTo: pending?.returnTo });
+          if (!pending) return failed('FederatedSignInExpired', 'This sign-in was not started in this tab, or has already been used.');
+          const { answer, provider, returnTo } = pending;
+          if (offline) return failed('NetworkError', 'A network error has occurred.');
+          if ('error' in answer) {
+            return answer.error === 'access_denied'
+              ? failed('FederatedSignInCancelled', 'The sign-in was cancelled.')
+              : failed('FederatedSignInFailed', answer.description ?? answer.error);
+          }
+          if (answer.emailVerified === false) return failed('EmailNotVerified', 'ACK_EMAIL_NOT_VERIFIED');
+          let user = users.find((u) => u.provider === provider && u.email.toLowerCase() === answer.email.toLowerCase());
+          if (!user) {
+            const existing = find(answer.email);
+            if (existing && existing.confirmed !== false) return failed('EmailInUse', 'ACK_EMAIL_IN_USE');
+            user = { email: answer.email, password: '', provider, sub: `fake-${provider.toLowerCase()}-${users.length + 1}` };
+            users.push(user);
+          }
+          stored = { user, ...mint(user), refreshRevoked: false };
+          emit('signedIn');
+          return { status: 'signedIn', returnTo };
+        },
+      }
+    : {};
+
   return {
     users,
     calls,
     sentCodes,
+    redirects,
+    ...redirectMethods,
+    callbackUrl(answer) {
+      const last = redirects[redirects.length - 1];
+      if (!last) throw new Error('callbackUrl: no redirect sign-in was started');
+      const state = `fake-state-${redirects.length}-${answers.size}`;
+      answers.set(state, { answer, ...last });
+      return `https://app.invalid/callback?code=fake-code&state=${state}`;
+    },
 
     async fetchSession(opts) {
       await enter('fetchSession', false);
@@ -163,6 +224,7 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
 
     async signUp({ username, password, attributes }) {
       await enter('signUp');
+      if (users.some((u) => u.provider && u.email.toLowerCase() === username.trim().toLowerCase())) throw coded('EmailInUse', 'ACK_EMAIL_IN_USE');
       if (find(username)) throw coded('UsernameExistsException', 'An account with the given email already exists.');
       const user: FakeUser = { email: attributes?.email ?? username, password, confirmed: false };
       users.push(user);
