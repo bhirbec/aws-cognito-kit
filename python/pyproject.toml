@@ -1,0 +1,45 @@
+[project]
+name = "aws-cognito-kit"
+version = "0.1.0"
+description = "Verify Amazon Cognito user-pool tokens on a server: signature, expiry, issuer, token use and app client."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Benoit Hirbec" }]
+requires-python = ">=3.10"
+dependencies = [
+  "pyjwt[crypto]>=2.8",
+]
+
+[project.optional-dependencies]
+fastapi = ["fastapi>=0.110"]
+
+[project.urls]
+Repository = "https://github.com/bhirbec/aws-cognito-kit"
+Issues = "https://github.com/bhirbec/aws-cognito-kit/issues"
+
+[dependency-groups]
+dev = [
+  "fastapi>=0.110",
+  "httpx2>=2.0",
+  "pyright>=1.1.390",
+  "pytest>=8",
+  "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aws_cognito_kit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+indent-width = 2
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "standard"

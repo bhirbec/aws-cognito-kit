@@ -1,0 +1,15 @@
+#!/bin/sh
+# Builds the two npm tarballs from this checkout into a directory, and prints their SHA-256.
+# Until the packages are on the npm registry, a consumer vendors these files, built from the
+# commit it pins (npm cannot install a package from a subdirectory of a git repository).
+#   scripts/pack <directory>
+set -eu
+out="$(mkdir -p "${1:?usage: scripts/pack <directory>}" && cd "$1" && pwd)"
+cd "$(dirname "$0")/.."
+
+npm ci --silent
+for package in web cdk; do
+  (cd "packages/$package" && npm pack --silent --pack-destination "$out" >/dev/null)
+done
+echo "commit $(git rev-parse HEAD)$(git diff --quiet HEAD -- . || echo ' (with uncommitted changes)')"
+(cd "$out" && shasum -a 256 aws-cognito-kit-*.tgz)

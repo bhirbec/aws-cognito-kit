@@ -1,0 +1,19 @@
+node_modules/
+dist/
+*.tgz
+*.tsbuildinfo
+coverage/
+cdk.out/
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
+.DS_Store
+# Copied into each npm package by its prepack script.
+packages/*/LICENSE
+packages/*/THIRD_PARTY_NOTICES.md
