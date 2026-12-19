@@ -244,8 +244,9 @@ export class CognitoAuth extends Construct {
   }
 
   private googleProvider(google: GoogleSignIn): cognito.UserPoolIdentityProviderGoogle {
-    // A literal resolves to itself, and would sit in the template and in cdk.out for anyone to read.
-    const resolved: unknown = Stack.of(this).resolve(google.clientSecret);
+    /* A literal resolves to itself, and would sit in the template and in cdk.out for anyone to read.
+       Unwrapped only to look at, here: resolving the SecretValue itself trips checkSecretUsage. */
+    const resolved: unknown = Stack.of(this).resolve(google.clientSecret.unsafeUnwrap());
     if (typeof resolved === 'string' && !resolved.startsWith('{{resolve:')) {
       throw new Error('CognitoAuth: hostedSignIn.google.clientSecret must be a deploy-time reference such as SecretValue.secretsManager, not a literal.');
     }

@@ -359,6 +359,12 @@ describe('hostedSignIn: Google through the pool\'s Cognito domain', () => {
     });
   });
 
+  it('synthesizes in an app with @aws-cdk/core:checkSecretUsage on', () => {
+    const stack = new Stack(new App({ context: { '@aws-cdk/core:checkSecretUsage': true } }), 'auth', { env: ENV });
+    new CognitoAuth(stack, 'Auth', { hostedSignIn: HOSTED });
+    expect(() => Template.fromStack(stack)).not.toThrow();
+  });
+
   it('refuses a literal secret, which would be written into the template', () => {
     expect(() => synth({ hostedSignIn: { ...HOSTED, google: { ...HOSTED.google, clientSecret: SecretValue.unsafePlainText('not-a-secret') } } })).toThrow(/deploy-time reference/);
   });
