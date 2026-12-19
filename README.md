@@ -117,13 +117,14 @@ that would accept too much. In Node, use AWS's own
 
 Covered: sign-in (SRP), sign-up, confirmation by code or by emailed link, resending the code,
 password reset, sign-out with refresh-token revocation, silent refresh, cross-tab sync, and
-**sign-in with Google** through the pool's Cognito domain (code grant with PKCE, one account per
-email, never linked: [docs/federated-sign-in.md](docs/federated-sign-in.md)). Google's OAuth client
+**sign-in with Google** through the pool's Cognito domain or the app's own (code grant with PKCE,
+one account per email, linked to a password account only with proof of both:
+[docs/federated-sign-in.md](docs/federated-sign-in.md)). Google's OAuth client
 is still made by hand in Google's console.
 
 Not covered, and not hidden: **MFA** (TOTP, SMS, email codes), **passkeys**, a **forced new
 password** for admin-created users, **managed login** (the Essentials plan's hosted pages),
-providers other than Google, **linking** a Google identity to a password account, changing a
+providers other than Google, unlinking, changing a
 password while signed in, profile editing and account deletion. A sign-in that needs one of these
 returns `{ status: 'unsupported', step }` rather than hanging, and the construct's `userPool` and
 `client` props pass any Cognito setting through, but the kit has no flow or test for them.

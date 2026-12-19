@@ -119,6 +119,10 @@ export const useConfirmResetPassword = (): AuthAction<ConfirmResetPasswordInput,
 export const useSignOut = (): AuthAction<{ global?: boolean } | void, void> =>
   useAuthAction((client, input: { global?: boolean } | void) => client.signOut(input ?? undefined));
 
+/** After a `LinkRequired` refusal and a password sign-in: connects the provider to this account and leaves for it. */
+export const useLinkProviderWithRedirect = (): AuthAction<RedirectSignInInput, void> =>
+  useAuthAction((client, input: RedirectSignInInput) => client.linkProviderWithRedirect(input));
+
 /** Leaves the page for a provider's sign-in: `submitting` until the browser has gone, `error` if it could not start. */
 export const useSignInWithRedirect = (): AuthAction<RedirectSignInInput, void> =>
   useAuthAction((client, input: RedirectSignInInput) => client.signInWithRedirect(input));

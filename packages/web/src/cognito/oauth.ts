@@ -17,6 +17,8 @@ export interface CognitoOAuthConfig {
   logoutUri?: string;
   /** Default `openid email`: what the app client allows. */
   scopes?: string[];
+  /** The `oauth.linkIntentUrl` of the construct's config output, for a pool built with `duplicateEmail: 'linkWithPassword'`. */
+  linkIntentUrl?: string;
 }
 
 interface Stored {
@@ -30,7 +32,9 @@ interface Stored {
 
 /** Sessions that came through the hosted domain, kept apart from the client library's: it never sees them, and they never touch its keys. */
 export interface OAuthSessions {
-  start(provider: string, returnTo?: string): Promise<void>;
+  start(provider: string, returnTo?: string, retried?: boolean): Promise<void>;
+  /** Asks the link API for a permit for the password account whose access token this is. */
+  requestLink(accessToken: string): Promise<void>;
   /** Never rejects: a refused or broken callback is a `failed` result. */
   complete(url: string): Promise<RedirectResult>;
   /** Whether a provider's session is stored. */
@@ -66,6 +70,9 @@ const PENDING_SECONDS = 600;
 const TRIGGER_CODES: [string, string][] = [
   ['ACK_EMAIL_IN_USE', 'EmailInUse'],
   ['ACK_EMAIL_NOT_VERIFIED', 'EmailNotVerified'],
+  ['ACK_LINK_REQUIRED', 'LinkRequired'],
+  ['ACK_LINKED', 'ProviderLinked'],
+  ['ACK_LINK_FAILED', 'LinkFailed'],
 ];
 
 /** The kit's code for a sign-up the PreSignUp trigger (aws-cognito-kit-cdk) refused, or null. */
@@ -163,18 +170,20 @@ export function createOAuthSessions(options: OAuthSessionOptions): OAuthSessions
     return toAuthError(thrown);
   };
 
+  const start = async (provider: string, returnTo?: string, retried = false): Promise<void> => {
+    if (returnTo !== undefined && !isLocalPath(returnTo)) throw new AuthError('InvalidParameterException', 'returnTo must be a path on this site.');
+    const { oidc } = await load();
+    await oidc.clearStaleState();
+    const request = await oidc.createSigninRequest({
+      state: { returnTo, provider, retried },
+      nonce: randomString(),
+      extraQueryParams: { identity_provider: provider },
+    });
+    navigate(request.url);
+  };
+
   return {
-    async start(provider, returnTo) {
-      if (returnTo !== undefined && !isLocalPath(returnTo)) throw new AuthError('InvalidParameterException', 'returnTo must be a path on this site.');
-      const { oidc } = await load();
-      await oidc.clearStaleState();
-      const request = await oidc.createSigninRequest({
-        state: { returnTo },
-        nonce: randomString(),
-        extraQueryParams: { identity_provider: provider },
-      });
-      navigate(request.url);
-    },
+    start,
 
     async complete(url) {
       const { oidc } = await load();
@@ -182,7 +191,15 @@ export function createOAuthSessions(options: OAuthSessionOptions): OAuthSessions
       try {
         response = await oidc.processSigninResponse(url);
       } catch (thrown) {
-        return { status: 'failed', error: describe(thrown), ...returning((thrown as { state?: unknown }).state) };
+        const error = describe(thrown);
+        const state = (thrown as { state?: { provider?: unknown; retried?: unknown } }).state;
+        /* The trigger links on the first attempt and Cognito still refuses that attempt; the second
+           finds the identity linked and signs the account in. Once only, so a loop is impossible. */
+        if (error.code === 'ProviderLinked' && typeof state?.provider === 'string' && state.retried !== true) {
+          await start(state.provider, returning(state).returnTo, true);
+          return { status: 'redirecting' };
+        }
+        return { status: 'failed', error, ...returning(state) };
       }
       let stored: Stored;
       try {
@@ -192,6 +209,15 @@ export function createOAuthSessions(options: OAuthSessionOptions): OAuthSessions
       }
       write(stored);
       return { status: 'signedIn', ...returning(response.userState) };
+    },
+
+    async requestLink(accessToken) {
+      if (!oauth.linkIntentUrl) throw new AuthError('NotSupported', 'This pool does not link accounts.');
+      const response = await fetch(oauth.linkIntentUrl, { method: 'POST', headers: { authorization: `Bearer ${accessToken}` } });
+      if (response.ok) return;
+      const body = (await response.json().catch(() => ({}))) as { code?: unknown; message?: unknown };
+      const code = typeof body.code === 'string' ? body.code : response.status === 401 ? 'NotAuthorizedException' : 'LinkFailed';
+      throw new AuthError(code, `The link API answered ${response.status}.`);
     },
 
     holds: () => read() !== null,

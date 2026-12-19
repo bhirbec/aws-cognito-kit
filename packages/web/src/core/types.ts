@@ -87,7 +87,9 @@ export interface RedirectSignInInput {
 /** How a redirect sign-in ended. `returnTo` is the path the sign-in was started with, when there was one, failed or not. */
 export type RedirectResult =
   | { status: 'signedIn'; returnTo?: string }
-  | { status: 'failed'; error: AuthError; returnTo?: string };
+  | { status: 'failed'; error: AuthError; returnTo?: string }
+  /** The page is leaving again, for the second pass through the provider that a fresh link needs. */
+  | { status: 'redirecting' };
 
 export type BackendEvent = 'signedIn' | 'signedOut' | 'tokenRefresh';
 
@@ -106,6 +108,8 @@ export interface AuthBackend {
   signInWithRedirect?(input: RedirectSignInInput): Promise<void>;
   /** Finishes a redirect sign-in on the callback page, `url` being that page's full address. Never rejects. */
   completeRedirect?(url: string): Promise<RedirectResult>;
+  /** For the password account signed in now: allows the next sign-in through `provider` with the same verified email to link to it, then leaves for the provider. */
+  linkProviderWithRedirect?(input: RedirectSignInInput): Promise<void>;
   /** Identity changes the backend learns of by itself, such as another tab signing out. */
   subscribe?(listener: (event: BackendEvent) => void): () => void;
   /** Releases what the backend holds open, such as a cross-tab channel. */
@@ -148,6 +152,12 @@ export interface AuthClient {
   signInWithRedirect(input: RedirectSignInInput): Promise<void>;
   /** On the callback page: checks the answer (state, PKCE, nonce, issuer, client), stores the session and resolves once the state says who signed in. Never rejects. */
   completeRedirect(url?: string): Promise<RedirectResult>;
+  /**
+   * After a `LinkRequired` refusal and a password sign-in: lets this account take the provider
+   * identity, then leaves for the provider, which comes back signed in as this account. The pool
+   * must be built with `duplicateEmail: 'linkWithPassword'` (docs/federated-sign-in.md, "Linking").
+   */
+  linkProviderWithRedirect(input: RedirectSignInInput): Promise<void>;
   readonly passwordPolicy: PasswordPolicy;
   /** Stops the refresh timer and releases the backend. */
   dispose(): void;

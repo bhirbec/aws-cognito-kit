@@ -1,5 +1,6 @@
 import { App, AssetStaging, RemovalPolicy, SecretValue, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
+import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as fs from 'node:fs';
@@ -464,6 +465,36 @@ describe('hostedSignIn: Google through the pool\'s Cognito domain', () => {
     const { template } = synth({ email, codeEmails, hostedSignIn: HOSTED });
     expect(Object.keys(only(template, 'AWS::Cognito::UserPool').resource.Properties.LambdaConfig).sort()).toEqual(['CustomMessage', 'PreSignUp']);
     expect(ids(template)).toEqual(expect.arrayContaining(ids(without)));
+  });
+
+  it('duplicateEmail linkWithPassword: a permit table, a link API behind a JWT authorizer for this client, and only the permissions each part needs', () => {
+    const before = synth({ hostedSignIn: HOSTED }).template;
+    const { template, auth, stack } = synth({ hostedSignIn: { ...HOSTED, duplicateEmail: 'linkWithPassword' } });
+    expect(ids(template)).toEqual(expect.arrayContaining(ids(before)));
+    const table = only(template, 'AWS::DynamoDB::Table');
+    expect(table.resource.Properties).toMatchObject({ BillingMode: 'PAY_PER_REQUEST', TimeToLiveSpecification: { AttributeName: 'expiresAt', Enabled: true } });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
+      AuthorizerType: 'JWT',
+      JwtConfiguration: { Audience: [{ Ref: only(template, 'AWS::Cognito::UserPoolClient').id }] },
+    });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'POST /link-intent', AuthorizationType: 'JWT' });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
+      CorsConfiguration: { AllowOrigins: ['https://app.example.com', 'http://localhost:4174'], AllowMethods: ['POST'], AllowHeaders: ['authorization'] },
+    });
+    const actions = JSON.stringify(template.findResources('AWS::IAM::Policy'));
+    for (const action of ['cognito-idp:ListUsers', 'cognito-idp:AdminLinkProviderForUser', 'dynamodb:DeleteItem', 'dynamodb:PutItem', 'cognito-idp:AdminGetUser']) expect(actions).toContain(action);
+    for (const broad of ['dynamodb:*', 'cognito-idp:*', '"Resource":"*"']) expect(actions).not.toContain(broad);
+    expect(stack.resolve(auth.config.oauth)).toMatchObject({ linkIntentUrl: expect.anything() });
+    template.hasResourceProperties('AWS::Lambda::Function', { Environment: { Variables: { LINK_INTENTS_TABLE: { Ref: table.id } } } });
+  });
+
+  it('a custom domain instead of a prefix: the domain on that name with its certificate, and the config naming it', () => {
+    const certificate = acm.Certificate.fromCertificateArn(new Stack(), 'c', 'arn:aws:acm:us-east-1:111111111111:certificate/example');
+    const { template, auth, stack } = synth({ hostedSignIn: { ...HOSTED, domainPrefix: undefined, customDomain: { domainName: 'auth.example.com', certificate } } });
+    template.hasResourceProperties('AWS::Cognito::UserPoolDomain', { Domain: 'auth.example.com', CustomDomainConfig: { CertificateArn: 'arn:aws:acm:us-east-1:111111111111:certificate/example' } });
+    expect(stack.resolve(auth.config.oauth).domain).toBe('https://auth.example.com');
+    expect(() => synth({ hostedSignIn: { ...HOSTED, customDomain: { domainName: 'auth.example.com', certificate } } })).toThrow(/exactly one/);
+    expect(() => synth({ hostedSignIn: { ...HOSTED, domainPrefix: undefined } })).toThrow(/exactly one/);
   });
 
   it('duplicateEmail allow adds no trigger', () => {

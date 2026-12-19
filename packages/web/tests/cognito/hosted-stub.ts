@@ -9,6 +9,7 @@ import { CLIENT, POOL } from './stub.js';
 export const DOMAIN = 'https://example-app.auth.us-east-1.amazoncognito.com';
 export const REDIRECT = 'https://app.example.com/auth/callback/';
 export const LOGOUT = 'https://app.example.com/';
+export const LINK_URL = 'https://link-api.example.com/link-intent';
 export const ISSUER = `https://cognito-idp.us-east-1.amazonaws.com/${POOL}`;
 
 const base64url = (bytes: Uint8Array): string =>
@@ -61,6 +62,14 @@ export function stubHostedDomain(who: Who = { sub: 'f0000000-0000-4000-8000-0000
     };
   };
 
+  const linkRequests: { authorization: string | null }[] = [];
+  let linkAnswer: { status: number; code?: string } = { status: 204 };
+  const linkApi = async (init?: RequestInit): Promise<Response> => {
+    linkRequests.push({ authorization: new Headers(init?.headers).get('authorization') });
+    if (!network) throw new TypeError('Failed to fetch');
+    return linkAnswer.status === 204 ? new Response(null, { status: 204 }) : Response.json({ code: linkAnswer.code }, { status: linkAnswer.status });
+  };
+
   const hosted = async (url: URL, init?: RequestInit): Promise<Response> => {
     const form = new URLSearchParams(String(init?.body ?? ''));
     requests.push({ path: url.pathname, form });
@@ -92,6 +101,7 @@ export function stubHostedDomain(who: Who = { sub: 'f0000000-0000-4000-8000-0000
     'fetch',
     vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.toString() === LINK_URL) return linkApi(init);
       return url.origin === DOMAIN ? hosted(url, init) : previous(input, init);
     }),
   );
@@ -118,6 +128,9 @@ export function stubHostedDomain(who: Who = { sub: 'f0000000-0000-4000-8000-0000
       const state = authorizations[authorizations.length - 1]!.searchParams.get('state');
       return `${REDIRECT}?${new URLSearchParams({ error_description: description, state: state ?? '', error })}`;
     },
+    linkRequests,
+    /** What the link API answers next: 204, or a status with the kit's code. */
+    answerLink: (status: number, code?: string): void => void (linkAnswer = { status, code }),
     setNetwork: (up: boolean): void => void (network = up),
     setLifetime: (seconds: number): void => void (lifetime = seconds),
     /** Claims to overwrite in the next tokens issued, such as another client's `aud`. */

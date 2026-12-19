@@ -8,7 +8,7 @@ and every "Cognito" is one of three stand-ins, named here so none is mistaken fo
 | The in-memory backend (`aws-cognito-kit/testing`) | The whole sign-in service, behind the `AuthBackend` port | core, React and form tests; the demo page |
 | A stubbed `fetch` (`packages/web/tests/cognito/stub.ts`) | Cognito's HTTP API, under the real client library | the adapter tests |
 | A stubbed hosted domain (`packages/web/tests/cognito/hosted-stub.ts`) | The pool domain's `/oauth2/token` and `/oauth2/revoke`, under the real oidc-client-ts; it checks the PKCE verifier and signs nothing | the Google sign-in tests |
-| A stand-in `ListUsers` (`packages/cdk/tests/sign-up-check.test.ts`) | Cognito's user lookup, for the PreSignUp trigger | the trigger's tests |
+| Stand-in `ListUsers`, `AdminLinkProviderForUser`, `AdminGetUser` and DynamoDB (`packages/cdk/tests/sign-up-check.test.ts`, `link-intent.test.ts`) | Cognito and the permit table, for the PreSignUp trigger and the link handler | their tests |
 | A local pool (`FakeUserPool`, `cognitotest.Pool`) | The pool's signing key and its published key set | the Go and Python verifier tests |
 
 ## Suites

@@ -19,6 +19,8 @@ export interface FakeUser {
   sub?: string;
   /** The provider this account came from (`Google`), for an account with no password. */
   provider?: string;
+  /** Providers linked to this password account: signing in through one signs in as it. */
+  linked?: string[];
 }
 
 export interface FakeBackendOptions {
@@ -32,6 +34,8 @@ export interface FakeBackendOptions {
   now?: () => number;
   /** Providers it federates, such as `['Google']`: with any, it has `signInWithRedirect` and `completeRedirect`. */
   providers?: string[];
+  /** As a pool built with `duplicateEmail: 'linkWithPassword'`: a password account can take a provider identity with its email after a password sign-in. */
+  linking?: boolean;
 }
 
 /** What the provider says when the browser comes back: who signed in, or why not. */
@@ -87,7 +91,10 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
   const calls = {
     fetchSession: 0, signIn: 0, signUp: 0, confirmSignUp: 0, resendSignUpCode: 0,
     resetPassword: 0, confirmResetPassword: 0, signOut: 0, refresh: 0, signInWithRedirect: 0, completeRedirect: 0,
+    linkProviderWithRedirect: 0,
   };
+  // Who may link next: a password account's email, allowed by its own recent sign-in.
+  const permits = new Map<FakeUser, string>();
   const redirects: FakeBackend['redirects'] = [];
   const answers = new Map<string, { answer: FakeProviderAnswer; provider: string; returnTo?: string }>();
 
@@ -147,6 +154,13 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
           if (!options.providers!.includes(provider)) throw coded('InvalidParameterException', `No provider ${provider}.`);
           redirects.push({ provider, returnTo });
         },
+        async linkProviderWithRedirect({ provider, returnTo }: { provider: string; returnTo?: string }) {
+          await enter('linkProviderWithRedirect');
+          if (!options.linking) throw coded('NotSupported', 'This pool does not link accounts.');
+          if (!stored || stored.user.provider) throw coded('PasswordAccountRequired', 'Sign in with your email and password first.');
+          permits.set(stored.user, stored.user.email.toLowerCase());
+          redirects.push({ provider, returnTo });
+        },
         async completeRedirect(url: string): Promise<RedirectResult> {
           await enter('completeRedirect', false);
           const state = new URL(url).searchParams.get('state') ?? '';
@@ -162,10 +176,20 @@ export function createFakeBackend(options: FakeBackendOptions = {}): FakeBackend
               : failed('FederatedSignInFailed', answer.description ?? answer.error);
           }
           if (answer.emailVerified === false) return failed('EmailNotVerified', 'ACK_EMAIL_NOT_VERIFIED');
-          let user = users.find((u) => u.provider === provider && u.email.toLowerCase() === answer.email.toLowerCase());
+          let user =
+            users.find((u) => u.provider === provider && u.email.toLowerCase() === answer.email.toLowerCase()) ??
+            users.find((u) => u.linked?.includes(provider) && u.email.toLowerCase() === answer.email.toLowerCase());
           if (!user) {
             const existing = find(answer.email);
-            if (existing && existing.confirmed !== false) return failed('EmailInUse', 'ACK_EMAIL_IN_USE');
+            if (existing && existing.confirmed !== false && options.linking) {
+              // Cognito's real flow takes a second pass through the provider here; the fake signs in at once.
+              if (permits.get(existing) !== answer.email.toLowerCase()) return failed('LinkRequired', 'ACK_LINK_REQUIRED');
+              permits.delete(existing);
+              existing.linked = [...(existing.linked ?? []), provider];
+              user = existing;
+            } else if (existing && existing.confirmed !== false) return failed('EmailInUse', 'ACK_EMAIL_IN_USE');
+          }
+          if (!user) {
             user = { email: answer.email, password: '', provider, sub: `fake-${provider.toLowerCase()}-${users.length + 1}` };
             users.push(user);
           }

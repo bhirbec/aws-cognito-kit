@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCognitoAuthClient } from '../../src/cognito/index.js';
 import type { AuthClient, RedirectResult } from '../../src/core/index.js';
-import { DOMAIN, ISSUER, LOGOUT, REDIRECT, federatedJwt, stubHostedDomain } from './hosted-stub.js';
+import { DOMAIN, ISSUER, LINK_URL, LOGOUT, REDIRECT, federatedJwt, stubHostedDomain } from './hosted-stub.js';
 import { CLIENT, POOL, stubCognito } from './stub.js';
 
 /* The adapter, oidc-client-ts and the client library against stand-ins for Cognito's hosted
@@ -20,7 +20,7 @@ const makeClient = (oauth: { logoutUri?: string } = { logoutUri: LOGOUT }): Auth
     userPoolClientId: CLIENT,
     authFlowType: 'USER_PASSWORD_AUTH',
     refreshLeadSeconds: 0,
-    oauth: { domain: DOMAIN, redirectUri: REDIRECT, ...oauth },
+    oauth: { domain: DOMAIN, redirectUri: REDIRECT, linkIntentUrl: LINK_URL, ...oauth },
     navigate: (url) => hosted.navigate(url),
   });
   clients.push(client);
@@ -308,5 +308,75 @@ describe('the Google session afterwards', () => {
     expect((await makeClient().loadSession()).status).toBe('anonymous');
     localStorage.setItem(KEY, JSON.stringify({ idToken: federatedJwt('id', { sub: 's', email: 'e' }) }));
     expect((await makeClient().loadSession()).status).toBe('anonymous');
+  });
+});
+
+describe('linking Google to a password account', () => {
+  it('a refusal for an email with a password account comes back as LinkRequired, with where it started', async () => {
+    const client = makeClient();
+    await client.signInWithRedirect({ provider: 'Google', returnTo: '/worlds/moon/' });
+    const result = await client.completeRedirect(hosted.error('invalid_request', 'PreSignUp failed with error ACK_LINK_REQUIRED.'));
+    expect(result).toMatchObject({ status: 'failed', error: { code: 'LinkRequired' }, returnTo: '/worlds/moon/' });
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('after a password sign-in: asks the link API with that session\'s access token, then leaves for Google', async () => {
+    const client = makeClient();
+    await client.signIn({ username: 'ada', password: 'Correct-Horse-1' });
+    const access = client.getState().session!.accessToken;
+    await client.linkProviderWithRedirect({ provider: 'Google', returnTo: '/worlds/moon/' });
+    expect(hosted.linkRequests).toEqual([{ authorization: `Bearer ${access}` }]);
+    const authorize = hosted.authorizations[hosted.authorizations.length - 1]!;
+    expect(`${authorize.origin}${authorize.pathname}`).toBe(`${DOMAIN}/oauth2/authorize`);
+    expect(authorize.searchParams.get('identity_provider')).toBe('Google');
+  });
+
+  it('without a password session there is nothing to prove ownership with: no request, no redirect', async () => {
+    const client = makeClient();
+    await expect(client.linkProviderWithRedirect({ provider: 'Google' })).rejects.toMatchObject({ code: 'PasswordAccountRequired' });
+    expect(hosted.linkRequests).toHaveLength(0);
+    expect(hosted.authorizations).toHaveLength(0);
+  });
+
+  it.each([
+    [403, 'ReauthenticationRequired'],
+    [403, 'PasswordAccountRequired'],
+    [401, undefined],
+  ])('the link API refusing (%i %s) stops there: no redirect', async (status, code) => {
+    const client = makeClient();
+    await client.signIn({ username: 'ada', password: 'Correct-Horse-1' });
+    hosted.answerLink(status, code);
+    await expect(client.linkProviderWithRedirect({ provider: 'Google' })).rejects.toMatchObject({ code: code ?? 'NotAuthorizedException' });
+    expect(hosted.authorizations).toHaveLength(0);
+  });
+
+  it('just linked: goes through Google once more on its own, with the same return path, and says it is leaving', async () => {
+    const client = makeClient();
+    await client.signInWithRedirect({ provider: 'Google', returnTo: '/worlds/moon/' });
+    const result = await client.completeRedirect(hosted.error('invalid_request', 'PreSignUp failed with error ACK_LINKED.'));
+    expect(result).toEqual({ status: 'redirecting' });
+    expect(hosted.authorizations).toHaveLength(2);
+    // The second pass, back from Google, signs in and returns where the first one started.
+    expect(await client.completeRedirect(hosted.callback())).toEqual({ status: 'signedIn', returnTo: '/worlds/moon/' });
+  });
+
+  it('a second "just linked" on the retry is a failure, never a loop', async () => {
+    const client = makeClient();
+    await client.signInWithRedirect({ provider: 'Google' });
+    expect((await client.completeRedirect(hosted.error('invalid_request', 'ACK_LINKED'))).status).toBe('redirecting');
+    expect(await client.completeRedirect(hosted.error('invalid_request', 'ACK_LINKED'))).toMatchObject({ status: 'failed', error: { code: 'ProviderLinked' } });
+    expect(hosted.authorizations).toHaveLength(2);
+  });
+
+  it('LINK_FAILED is a failure with its own code', async () => {
+    const client = makeClient();
+    await client.signInWithRedirect({ provider: 'Google' });
+    expect(await client.completeRedirect(hosted.error('invalid_request', 'PreSignUp failed with error ACK_LINK_FAILED.'))).toMatchObject({ status: 'failed', error: { code: 'LinkFailed' } });
+  });
+
+  it('a client without linkIntentUrl cannot link', async () => {
+    const client = makeClient({ logoutUri: LOGOUT, linkIntentUrl: undefined } as never);
+    await client.signIn({ username: 'ada', password: 'Correct-Horse-1' });
+    await expect(client.linkProviderWithRedirect({ provider: 'Google' })).rejects.toMatchObject({ code: 'NotSupported' });
   });
 });

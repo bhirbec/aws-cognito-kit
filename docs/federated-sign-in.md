@@ -67,6 +67,44 @@ button.
 
 `duplicateEmail: 'allow'` adds no trigger: one user per identity, as Cognito does by default.
 
+## Linking, with proof of both (`duplicateEmail: 'linkWithPassword'`)
+
+The same rules, except that a password account can take a Google identity with its email, so its
+owner signs in either way to the same user: same `sub`, same data. Nothing links on a matching
+email alone. Linking needs proof of both, in this order:
+
+1. **The account.** The owner signs in with the password, and within five minutes the browser asks
+   the link API (`POST /link-intent`) for a permit. API Gateway's JWT authorizer checks the access
+   token (signature, expiry, issuer, this app client); the handler requires a password account
+   (`username` equal to `sub`), confirmed with a verified email, signed in less than five minutes
+   ago (`auth_time`). The permit (account, email, ten minutes) goes in a DynamoDB table.
+2. **The Google identity.** The browser goes through Google, which Cognito checks. On a first
+   sign-in, the PreSignUp trigger finds the password account with that email and spends its permit
+   with a conditional delete, so one permit links once even when two sign-ins race. The permit's
+   email must match the one Google verified. Then it links with `AdminLinkProviderForUser` (Google
+   `Cognito_Subject` → the password account), the flow AWS documents for this.
+3. **Back as the account.** Cognito still refuses that first attempt (`ACK_LINKED`), so
+   `completeRedirect` goes through Google once more on its own, answering `{ status: 'redirecting' }`.
+   That pass finds the identity linked and signs the account in. A second `ACK_LINKED` is a
+   failure, never a loop.
+
+Without a permit the trigger refuses with `ACK_LINK_REQUIRED` (`LinkRequired` in the browser). The
+app then asks for the password, and after `signIn` calls `client.linkProviderWithRedirect({ provider,
+returnTo })`. A link Cognito refuses is `LinkFailed`. Each part may do only its own job:
+- the trigger: `ListUsers` and `AdminLinkProviderForUser` on this pool, `DeleteItem` on the table;
+- the link handler: `AdminGetUser` on this pool, `PutItem` on the table.
+
+What this does not do: link two provider identities to each other, link a Google account with
+another email, or unlink. A Google identity that already has its own account is never merged.
+
+## A custom domain
+
+`customDomain: { domainName: 'auth.example.com', certificate }` in place of `domainPrefix` puts the
+hosted endpoints, and the provider's redirect URI (`https://auth.example.com/oauth2/idpresponse`),
+on the app's own domain. The certificate must be in us-east-1. The DNS record is the caller's: an
+alias to `domain.cloudFrontEndpoint`. Cognito also requires the parent domain to resolve. With it,
+Google's consent screen can name the app's own domain, which brand verification needs.
+
 ## The browser
 
 ```ts

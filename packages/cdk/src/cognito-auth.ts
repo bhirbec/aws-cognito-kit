@@ -4,7 +4,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { CfnOutput, CfnResource, Duration, RemovalPolicy, type SecretValue, Stack } from 'aws-cdk-lib';
+import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
+import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
+import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import type * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
@@ -56,8 +61,14 @@ export interface GoogleSignIn {
  * `createCognitoAuthClient({ oauth })` in aws-cognito-kit. docs/federated-sign-in.md.
  */
 export interface HostedSignIn {
-  /** The domain `<prefix>.auth.<region>.amazoncognito.com`. Its `/oauth2/idpresponse` is the redirect URI each provider must allow. */
-  readonly domainPrefix: string;
+  /** The domain `<prefix>.auth.<region>.amazoncognito.com`. Its `/oauth2/idpresponse` is the redirect URI each provider must allow. Give this or `customDomain`. */
+  readonly domainPrefix?: string;
+  /**
+   * The app's own domain for the pool, such as `auth.example.com`, with an ACM certificate for it in
+   * us-east-1. Its DNS record is the caller's: an alias to `domain.cloudFrontEndpoint`, and the
+   * parent domain must already resolve (Cognito checks it). Give this or `domainPrefix`.
+   */
+  readonly customDomain?: { readonly domainName: string; readonly certificate: acm.ICertificate };
   /** Every page Cognito may send a browser back to with a code: exact https URLs (http only for localhost). */
   readonly callbackUrls: string[];
   /** Every page Cognito's `/logout` may send a browser back to. Default none. */
@@ -68,10 +79,13 @@ export interface HostedSignIn {
   /**
    * What happens when a first federated sign-in, or a password sign-up, would give an email a
    * second account. `refuse` (the default) adds a PreSignUp trigger that refuses it, and refuses a
-   * provider's account whose email the provider has not verified; nothing is ever linked. `allow`
-   * adds no trigger, and Cognito keeps one user per provider identity.
+   * provider's account whose email the provider has not verified. `linkWithPassword` does the same,
+   * except that a password account may take the provider identity once its owner has proven both:
+   * signed in with the password, then through the provider with the same verified email
+   * (docs/federated-sign-in.md, "Linking"). `allow` adds no trigger, and Cognito keeps one user per
+   * provider identity.
    */
-  readonly duplicateEmail?: 'refuse' | 'allow';
+  readonly duplicateEmail?: 'refuse' | 'linkWithPassword' | 'allow';
   /** Physical names for the PreSignUp trigger's function and role. Default: generated. */
   readonly signUpCheckFunctionName?: string;
   readonly signUpCheckRoleName?: string;
@@ -181,6 +195,9 @@ export class CognitoAuth extends Construct {
   readonly google?: cognito.UserPoolIdentityProviderGoogle;
   /** The PreSignUp trigger that keeps one account per email, unless `hostedSignIn.duplicateEmail` is `allow`. */
   readonly signUpCheckFunction?: lambda.Function;
+  /** With `duplicateEmail: 'linkWithPassword'`: the API a signed-in password user calls to allow a link, and where its short-lived permits are kept. */
+  readonly linkApi?: apigw.HttpApi;
+  readonly linkIntents?: dynamodb.Table;
   /** The CustomMessage trigger, when `codeEmails` is set. */
   readonly codeEmailFunction?: lambda.Function;
   readonly config: AuthConfig;
@@ -214,9 +231,10 @@ export class CognitoAuth extends Construct {
 
     const hosted = props.hostedSignIn;
     if (hosted) {
+      if (!hosted.domainPrefix === !hosted.customDomain) throw new Error('CognitoAuth: hostedSignIn needs exactly one of domainPrefix and customDomain.');
       this.google = this.googleProvider(hosted.google);
       this.domain = this.userPool.addDomain('Domain', {
-        cognitoDomain: { domainPrefix: hosted.domainPrefix },
+        ...(hosted.domainPrefix ? { cognitoDomain: { domainPrefix: hosted.domainPrefix } } : { customDomain: hosted.customDomain }),
         // Said rather than left to Cognito's default: managed login needs the Essentials plan.
         managedLoginVersion: cognito.ManagedLoginVersion.CLASSIC_HOSTED_UI,
       });
@@ -237,7 +255,18 @@ export class CognitoAuth extends Construct {
     if (this.google) this.client.node.addDependency(this.google);
 
     for (const resource of [this.userPool, this.client, this.domain, this.google]) resource?.applyRemovalPolicy(removalPolicy);
-    if (hosted && (hosted.duplicateEmail ?? 'refuse') === 'refuse') this.signUpCheckFunction = this.signUpCheck(hosted);
+    const duplicates = hosted?.duplicateEmail ?? 'refuse';
+    if (hosted && duplicates === 'linkWithPassword') {
+      this.linkIntents = new dynamodb.Table(this, 'LinkIntents', {
+        partitionKey: { name: 'username', type: dynamodb.AttributeType.STRING },
+        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+        timeToLiveAttribute: 'expiresAt',
+        // Permits live ten minutes: nothing in it is worth keeping past the stack.
+        removalPolicy: RemovalPolicy.DESTROY,
+      });
+    }
+    if (hosted && duplicates !== 'allow') this.signUpCheckFunction = this.signUpCheck(hosted, this.linkIntents);
+    if (hosted && this.linkIntents) this.linkApi = this.linkIntentApi(hosted, this.linkIntents);
 
     if (props.confirmationLinkEmail && props.codeEmails) {
       throw new Error('CognitoAuth: confirmationLinkEmail and codeEmails both need the pool\'s one CustomMessage trigger: choose one.');
@@ -270,7 +299,11 @@ export class CognitoAuth extends Construct {
         requireSymbols: passwordPolicy.requireSymbols,
       },
       ...(hosted && {
-        oauth: { domain: `https://${hosted.domainPrefix}.auth.${region}.amazoncognito.com`, providers: [GOOGLE] },
+        oauth: {
+          domain: hosted.customDomain ? `https://${hosted.customDomain.domainName}` : `https://${hosted.domainPrefix}.auth.${region}.amazoncognito.com`,
+          providers: [GOOGLE],
+          ...(this.linkApi && { linkIntentUrl: `${this.linkApi.apiEndpoint}/link-intent` }),
+        },
       }),
     };
 
@@ -322,7 +355,7 @@ export class CognitoAuth extends Construct {
     };
   }
 
-  private signUpCheck(hosted: HostedSignIn): lambda.Function {
+  private signUpCheck(hosted: HostedSignIn, linkIntents?: dynamodb.Table): lambda.Function {
     const role = new iam.Role(this, 'SignUpCheckRole', {
       roleName: hosted.signUpCheckRoleName,
       assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
@@ -336,15 +369,51 @@ export class CognitoAuth extends Construct {
       memorySize: 128,
       timeout: Duration.seconds(5),
       role,
+      ...(linkIntents && { environment: { LINK_INTENTS_TABLE: linkIntents.tableName } }),
     });
     this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, fn);
-    /* Reading users by email on this pool is all it may do. A policy of its own rather than one on
-       the role: the pool names the function, so the role cannot also name the pool. */
+    /* Reading users by email on this pool, and with linking, spending a permit and linking: all it
+       may do. A policy of its own rather than one on the role: the pool names the function, so the
+       role cannot also name the pool. */
     new iam.Policy(this, 'SignUpCheckPolicy', {
       roles: [role],
-      statements: [new iam.PolicyStatement({ actions: ['cognito-idp:ListUsers'], resources: [this.userPool.userPoolArn] })],
+      statements: [
+        new iam.PolicyStatement({
+          actions: linkIntents ? ['cognito-idp:ListUsers', 'cognito-idp:AdminLinkProviderForUser'] : ['cognito-idp:ListUsers'],
+          resources: [this.userPool.userPoolArn],
+        }),
+        ...(linkIntents ? [new iam.PolicyStatement({ actions: ['dynamodb:DeleteItem'], resources: [linkIntents.tableArn] })] : []),
+      ],
     });
     return fn;
+  }
+
+  /** POST /link-intent, behind API Gateway's own check of the pool's access token for this client. */
+  private linkIntentApi(hosted: HostedSignIn, linkIntents: dynamodb.Table): apigw.HttpApi {
+    const fn = new lambda.Function(this, 'LinkIntent', {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: 'index.handler',
+      code: lambda.Code.fromAsset(path.join(__dirname, '..', 'lambda', 'link-intent')),
+      memorySize: 128,
+      timeout: Duration.seconds(5),
+      environment: { LINK_INTENTS_TABLE: linkIntents.tableName, USER_POOL_ID: this.userPool.userPoolId },
+    });
+    linkIntents.grant(fn, 'dynamodb:PutItem');
+    fn.addToRolePolicy(new iam.PolicyStatement({ actions: ['cognito-idp:AdminGetUser'], resources: [this.userPool.userPoolArn] }));
+    const origins = [...new Set(hosted.callbackUrls.map((url) => new URL(url).origin))];
+    const api = new apigw.HttpApi(this, 'LinkApi', {
+      corsPreflight: { allowOrigins: origins, allowMethods: [apigw.CorsHttpMethod.POST], allowHeaders: ['authorization'], maxAge: Duration.hours(1) },
+      createDefaultStage: true,
+    });
+    const issuer = `https://cognito-idp.${Stack.of(this).region}.amazonaws.com/${this.userPool.userPoolId}`;
+    api.addRoutes({
+      path: '/link-intent',
+      methods: [apigw.HttpMethod.POST],
+      // Checks signature, expiry, issuer and that client_id is this app client's.
+      authorizer: new HttpJwtAuthorizer('LinkAuthorizer', issuer, { jwtAudience: [this.client.userPoolClientId] }),
+      integration: new HttpLambdaIntegration('LinkIntentIntegration', fn),
+    });
+    return api;
   }
 
   private codeEmails(emails: CodeEmails): lambda.Function {

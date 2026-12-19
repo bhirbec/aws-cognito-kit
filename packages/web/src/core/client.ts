@@ -218,6 +218,12 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         return backend.signInWithRedirect(input);
       }),
 
+    linkProviderWithRedirect: (input) =>
+      call(() => {
+        if (!backend.linkProviderWithRedirect) throw new AuthError('NotSupported', 'This sign-in service does not link accounts.');
+        return backend.linkProviderWithRedirect(input);
+      }),
+
     async completeRedirect(url = window.location.href) {
       if (!backend.completeRedirect) return { status: 'failed', error: new AuthError('NotSupported', 'This sign-in service federates no provider.') };
       const complete = backend.completeRedirect;

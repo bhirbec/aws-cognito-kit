@@ -126,6 +126,14 @@ export function createCognitoBackend(config: CognitoBackendConfig): AuthBackend 
 
     ...(oauth && {
       signInWithRedirect: ({ provider, returnTo }: { provider: string; returnTo?: string }) => oauth.start(provider, returnTo),
+      /* The password session in this browser is the proof the link API asks for: it must be the
+         library's (a password sign-in), not a provider's, and recent (the API checks auth_time). */
+      async linkProviderWithRedirect({ provider, returnTo }: { provider: string; returnTo?: string }) {
+        const { tokens } = await auth().fetchAuthSession();
+        if (!tokens) throw new AuthError('PasswordAccountRequired', 'Sign in with your password first.');
+        await oauth.requestLink(tokens.accessToken.toString());
+        await oauth.start(provider, returnTo);
+      },
       async completeRedirect(url: string) {
         const result = await oauth.complete(url);
         if (result.status === 'signedIn') {

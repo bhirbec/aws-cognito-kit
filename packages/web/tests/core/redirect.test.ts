@@ -80,3 +80,66 @@ describe('completeRedirect', () => {
     expect(backend.users).toHaveLength(2);
   });
 });
+
+describe('linking on the in-memory backend (duplicateEmail linkWithPassword)', () => {
+  const linking = () => {
+    const backend = createFakeBackend({ users: [ADA], providers: ['Google'], linking: true });
+    return { backend, client: createAuthClient({ backend, refreshLeadSeconds: 0 }) };
+  };
+
+  it('Google with a password account\'s email: LinkRequired, no account made, the password account untouched', async () => {
+    const { backend, client } = linking();
+    await client.signInWithRedirect({ provider: 'Google', returnTo: '/worlds/moon/' });
+    expect(await client.completeRedirect(backend.callbackUrl({ email: ADA.email }))).toMatchObject({ status: 'failed', error: { code: 'LinkRequired' }, returnTo: '/worlds/moon/' });
+    expect(backend.users).toHaveLength(1);
+    expect(backend.users[0]!.linked).toBeUndefined();
+  });
+
+  it('password sign-in, link, Google: the same user, and both ways in work afterwards', async () => {
+    const { backend, client } = linking();
+    await client.signIn({ username: ADA.email, password: ADA.password });
+    const sub = client.getState().session!.userId;
+    await client.linkProviderWithRedirect({ provider: 'Google', returnTo: '/worlds/moon/' });
+    expect(await client.completeRedirect(backend.callbackUrl({ email: ADA.email }))).toEqual({ status: 'signedIn', returnTo: '/worlds/moon/' });
+    expect(client.getState().session!.userId).toBe(sub);
+    expect(backend.users).toHaveLength(1);
+
+    await client.signOut();
+    await client.signInWithRedirect({ provider: 'Google' });
+    await client.completeRedirect(backend.callbackUrl({ email: ADA.email }));
+    expect(client.getState().session!.userId).toBe(sub);
+    await client.signOut();
+    await client.signIn({ username: ADA.email, password: ADA.password });
+    expect(client.getState().session!.userId).toBe(sub);
+  });
+
+  it('a permit is for its own email only: another Google account is not linked by it', async () => {
+    const { backend, client } = linking();
+    await client.signIn({ username: ADA.email, password: ADA.password });
+    await client.linkProviderWithRedirect({ provider: 'Google' });
+    await client.completeRedirect(backend.callbackUrl({ email: 'mallory@gmail.example' }));
+    expect(backend.users.find((u) => u.email === ADA.email)!.linked).toBeUndefined();
+  });
+
+  it('a permit is spent once', async () => {
+    const { backend, client } = linking();
+    await client.signIn({ username: ADA.email, password: ADA.password });
+    await client.linkProviderWithRedirect({ provider: 'Google' });
+    const first = backend.callbackUrl({ email: ADA.email });
+    await client.completeRedirect(first);
+    expect(await client.completeRedirect(first)).toMatchObject({ status: 'failed', error: { code: 'FederatedSignInExpired' } });
+  });
+
+  it('no link without a password session first', async () => {
+    const { client } = linking();
+    await expect(client.linkProviderWithRedirect({ provider: 'Google' })).rejects.toMatchObject({ code: 'PasswordAccountRequired' });
+  });
+
+  it('an unverified Google email is refused even with a permit', async () => {
+    const { backend, client } = linking();
+    await client.signIn({ username: ADA.email, password: ADA.password });
+    await client.linkProviderWithRedirect({ provider: 'Google' });
+    expect(await client.completeRedirect(backend.callbackUrl({ email: ADA.email, emailVerified: false }))).toMatchObject({ status: 'failed', error: { code: 'EmailNotVerified' } });
+    expect(backend.users[0]!.linked).toBeUndefined();
+  });
+});
