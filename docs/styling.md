@@ -44,7 +44,9 @@ Every part has a stable class (`ack-title`, `ack-input`, …) and takes one of y
 ```
 
 Slots: `root`, `header`, `title`, `description`, `alert`, `field`, `label`, `input`, `toggle`,
-`hint`, `error`, `rules`, `rule`, `button`, `secondaryButton`, `footer`. State is on attributes,
+`hint`, `error`, `rules`, `rule`, `button`, `secondaryButton`, `provider`, `footer`. The provider
+buttons (`ack-provider`, `data-provider="google"`) keep Google's own colours, as its branding
+guidelines ask; any other provider takes the secondary look. State is on attributes,
 so a theme never needs the kit's internals: `data-ack-state` (`idle`, `submitting`, `success`,
 `error`) and `aria-busy` on the form, `aria-invalid` on a field, `data-invalid` on its wrapper,
 `aria-disabled` on a busy button, `data-met` on a password rule, `data-kind` on an alert.

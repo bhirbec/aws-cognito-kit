@@ -77,6 +77,20 @@ export interface ConfirmResetPasswordInput {
   newPassword: string;
 }
 
+export interface RedirectSignInInput {
+  /** The identity provider's name in the pool, such as `Google`. */
+  provider: string;
+  /** A path on this site to come back to, handed back by `completeRedirect`. */
+  returnTo?: string;
+}
+
+/** How a redirect sign-in ended. `returnTo` is the path the sign-in was started with, when there was one, failed or not. */
+export type RedirectResult =
+  | { status: 'signedIn'; returnTo?: string }
+  | { status: 'failed'; error: AuthError; returnTo?: string }
+  /** The page is leaving again, for the second pass through the provider that a fresh link needs. */
+  | { status: 'redirecting' };
+
 export type BackendEvent = 'signedIn' | 'signedOut' | 'tokenRefresh';
 
 /** The port between the kit and a sign-in service. `aws-cognito-kit/cognito` implements it for a user pool, `aws-cognito-kit/testing` in memory. Methods reject with an error carrying a Cognito-style `name` or `code`. */
@@ -90,6 +104,12 @@ export interface AuthBackend {
   resetPassword(input: { username: string }): Promise<CodeDelivery>;
   confirmResetPassword(input: ConfirmResetPasswordInput): Promise<void>;
   signOut(options?: { global?: boolean }): Promise<void>;
+  /** Leaves the page for the provider's sign-in. Only backends that federate a provider have it. */
+  signInWithRedirect?(input: RedirectSignInInput): Promise<void>;
+  /** Finishes a redirect sign-in on the callback page, `url` being that page's full address. Never rejects. */
+  completeRedirect?(url: string): Promise<RedirectResult>;
+  /** For the password account signed in now: allows the next sign-in through `provider` with the same verified email to link to it, then leaves for the provider. */
+  linkProviderWithRedirect?(input: RedirectSignInInput): Promise<void>;
   /** Identity changes the backend learns of by itself, such as another tab signing out. */
   subscribe?(listener: (event: BackendEvent) => void): () => void;
   /** Releases what the backend holds open, such as a cross-tab channel. */
@@ -126,6 +146,18 @@ export interface AuthClient {
   resetPassword(input: { username: string }): Promise<CodeDelivery>;
   confirmResetPassword(input: ConfirmResetPasswordInput): Promise<void>;
   signOut(options?: { global?: boolean }): Promise<void>;
+  /** Whether the backend can sign in through a provider: a form shows "Continue with …" only then. */
+  readonly redirectSignIn: boolean;
+  /** Leaves the page for `input.provider`'s sign-in. Rejects with `NotSupported` on a backend without one. */
+  signInWithRedirect(input: RedirectSignInInput): Promise<void>;
+  /** On the callback page: checks the answer (state, PKCE, nonce, issuer, client), stores the session and resolves once the state says who signed in. Never rejects. */
+  completeRedirect(url?: string): Promise<RedirectResult>;
+  /**
+   * After a `LinkRequired` refusal and a password sign-in: lets this account take the provider
+   * identity, then leaves for the provider, which comes back signed in as this account. The pool
+   * must be built with `duplicateEmail: 'linkWithPassword'` (docs/federated-sign-in.md, "Linking").
+   */
+  linkProviderWithRedirect(input: RedirectSignInInput): Promise<void>;
   readonly passwordPolicy: PasswordPolicy;
   /** Stops the refresh timer and releases the backend. */
   dispose(): void;

@@ -25,6 +25,7 @@ export type Slot =
   | 'rule'
   | 'button'
   | 'secondaryButton'
+  | 'provider'
   | 'footer';
 
 export type ClassNames = Partial<Record<Slot, string>>;

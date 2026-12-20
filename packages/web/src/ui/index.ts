@@ -4,5 +4,6 @@ export { ConfirmSignUpForm, type ConfirmSignUpFormProps } from './confirm-sign-u
 export { ForgotPasswordForm, type ForgotPasswordFormProps } from './forgot-password.js';
 export { ResetPasswordForm, type ResetPasswordFormProps } from './reset-password.js';
 export { PasswordRules } from './password-rules.js';
+export { ProviderButtons, type Provider, type ProviderButtonsProps } from './providers.js';
 export { DEFAULT_LABELS, type Labels } from './labels.js';
 export type { ClassNames, FormProps, Slot } from './parts.js';

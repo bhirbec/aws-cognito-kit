@@ -40,6 +40,25 @@ def build() -> dict[str, Any]:
 
   case("an ID token, to an API that takes ID tokens", "id", signed("id"), "ok")
   case("an access token, to an API that takes access tokens", "access", signed("access"), "ok")
+  google = [{"providerName": "Google", "providerType": "Google", "userId": "1000000001"}]
+  case(
+    "an ID token Cognito issued to a user who came through Google",
+    "id",
+    signed("id", identities=google, **{"cognito:username": "google_1000000001"}),
+    "ok",
+  )
+  case(
+    "an access token Cognito issued to a user who came through Google",
+    "access",
+    signed("access", username="google_1000000001", scope="openid email"),
+    "ok",
+  )
+  case(
+    "Google's own ID token, for the Google client, is not the pool's",
+    "id",
+    signed("id", iss="https://accounts.google.com", aud="1-example.apps.googleusercontent.com"),
+    "invalid_issuer",
+  )
   case("at the very second of expiry", "id", signed("id", exp=NOW), "ok")
   case("a fractional expiry still in the future", "id", signed("id", exp=NOW + 0.5), "ok")
   case("nbf already passed", "id", signed("id", nbf=NOW - 1), "ok")

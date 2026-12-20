@@ -19,6 +19,8 @@ export type {
   CodeDelivery,
   ConfirmResetPasswordInput,
   ConfirmSignUpInput,
+  RedirectResult,
+  RedirectSignInInput,
   Session,
   SessionResult,
   SignInInput,

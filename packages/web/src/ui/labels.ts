@@ -1,4 +1,4 @@
-/** Every sentence the forms show, in English. Pass a form's `labels` prop to change or translate any of them. `{n}` and `{email}` are filled in. */
+/** Every sentence the forms show, in English. Pass a form's `labels` prop to change or translate any of them. `{n}`, `{email}` and `{provider}` are filled in. */
 export const DEFAULT_LABELS = {
   email: 'Email',
   password: 'Password',
@@ -23,6 +23,10 @@ export const DEFAULT_LABELS = {
   ruleSymbol: 'A special character',
   ruleMet: 'Met:',
   ruleUnmet: 'Not met:',
+
+  continueWith: 'Continue with {provider}',
+  providerLeaving: 'Opening {provider}…',
+  or: 'or',
 
   signInTitle: 'Sign in',
   signInSubmit: 'Sign in',

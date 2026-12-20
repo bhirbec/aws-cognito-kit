@@ -6,6 +6,7 @@ import type {
   AuthState,
   BackendTokens,
   CodeDelivery,
+  RedirectResult,
   Session,
   SessionResult,
   TokenUse,
@@ -207,6 +208,37 @@ export function createAuthClient(options: AuthClientOptions): AuthClient {
         await loadSession();
         throw toAuthError(thrown);
       }
+    },
+
+    redirectSignIn: !!(backend.signInWithRedirect && backend.completeRedirect),
+
+    signInWithRedirect: (input) =>
+      call(() => {
+        if (!backend.signInWithRedirect) throw new AuthError('NotSupported', 'This sign-in service federates no provider.');
+        return backend.signInWithRedirect(input);
+      }),
+
+    linkProviderWithRedirect: (input) =>
+      call(() => {
+        if (!backend.linkProviderWithRedirect) throw new AuthError('NotSupported', 'This sign-in service does not link accounts.');
+        return backend.linkProviderWithRedirect(input);
+      }),
+
+    async completeRedirect(url = window.location.href) {
+      if (!backend.completeRedirect) return { status: 'failed', error: new AuthError('NotSupported', 'This sign-in service federates no provider.') };
+      const complete = backend.completeRedirect;
+      const result = await mutate(
+        complete(url).then(
+          (r) => {
+            if (r.status === 'signedIn') identity++;
+            return r;
+          },
+          (thrown): RedirectResult => ({ status: 'failed', error: toAuthError(thrown) }),
+        ),
+      );
+      // As after a password sign-in: resolve once the state agrees, so the page it returns to does too.
+      if (result.status === 'signedIn') await loadSession();
+      return result;
     },
 
     signUp: (input) => call(() => backend.signUp(input)),

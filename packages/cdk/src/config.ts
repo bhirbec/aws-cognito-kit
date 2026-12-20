@@ -58,7 +58,8 @@ export function findAuthConfig(outputs: StackOutputs): AuthConfig {
 
 /**
  * `KEY=value` lines. Each entry is `KEY=<field>`, where the field is one of the config's
- * (`region`, `userPoolId`, `userPoolClientId`, `issuer`, `jwksUri`) or `output:<OutputKey>` for
+ * (`region`, `userPoolId`, `userPoolClientId`, `issuer`, `jwksUri`, and `oauth.domain` with
+ * hosted sign-in) or `output:<OutputKey>` for
  * any output of the stack, which is how a stack deployed before the construct is read.
  */
 export function renderEnv(entries: string[], outputs: StackOutputs): string[] {
@@ -71,7 +72,7 @@ export function renderEnv(entries: string[], outputs: StackOutputs): string[] {
       return `${key}=${outputs[name]}`;
     }
     config ??= findAuthConfig(outputs);
-    const value = (config as unknown as Record<string, unknown>)[field];
+    const value = field.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], config);
     if (typeof value !== 'string') throw new Error(`--env ${entry}: ${field} is not a field of the auth config.`);
     return `${key}=${value}`;
   });
@@ -108,7 +109,7 @@ const USAGE = `aws-cognito-kit-config: the auth config a CognitoAuth stack publi
 With nothing else, prints the config as JSON. To write env files instead:
 
   --env KEY=<field>      a line KEY=value; fields: region, userPoolId, userPoolClientId, issuer, jwksUri,
-                         or output:<OutputKey> for any output of the stack. Repeatable.
+                         oauth.domain, or output:<OutputKey> for any output of the stack. Repeatable.
   --merge <file>         set those lines in this env file, keeping its other lines. Repeatable.
 `;
 

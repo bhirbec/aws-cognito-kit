@@ -190,3 +190,21 @@ test('the demo signs in to its in-memory service, start to finish', async ({ pag
   await signIn(page).getByLabel('Password').press('Enter');
   await expect(page.getByTestId('state')).toHaveText('authenticated (demo@example.com)');
 });
+
+test('Continue with Google keeps Google\'s colours in each scheme, a visible focus ring, and a busy state', async ({ page }) => {
+  for (const [scheme, background, color] of [
+    ['light', 'rgb(255, 255, 255)', 'rgb(31, 31, 31)'],
+    ['dark', 'rgb(19, 19, 20)', 'rgb(227, 227, 227)'],
+  ]) {
+    await open(page, { scheme });
+    const google = signIn(page).getByRole('button', { name: 'Continue with Google' });
+    expect(await css(google, 'background-color', 'color')).toEqual({ 'background-color': background, color });
+    await google.focus();
+    expect(await css(google, 'outline-style', 'outline-width')).toEqual({ 'outline-style': 'solid', 'outline-width': '2px' });
+  }
+  const google = signIn(page).getByRole('button', { name: 'Continue with Google' });
+  expect((await google.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await google.click();
+  // The in-memory service stays on the page: the button says it is leaving.
+  await expect(signIn(page).getByRole('button', { name: 'Opening Google…' })).toHaveAttribute('aria-disabled', 'true');
+});

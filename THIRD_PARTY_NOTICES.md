@@ -8,6 +8,7 @@ dependency outside the Go standard library.
 | Dependency | Used by | Licence |
 |---|---|---|
 | [amazon-cognito-identity-js](https://github.com/aws/amazon-cognito-identity-js) 10 | `aws-cognito-kit/cognito` (npm) | Apache-2.0. Its own `NOTICE` covers the jsbn code it includes. |
+| [oidc-client-ts](https://github.com/authts/oidc-client-ts) 3, and its dependency [jwt-decode](https://github.com/auth0/jwt-decode) 4 | `aws-cognito-kit/cognito` (npm), loaded only for sign-in with a provider | Apache-2.0; MIT |
 | [React](https://react.dev) 18 or 19 | `aws-cognito-kit/react`, `/ui` (optional peer) | MIT |
 | [aws-cdk-lib](https://github.com/aws/aws-cdk), [constructs](https://github.com/aws/constructs) | `aws-cognito-kit-cdk` (peers) | Apache-2.0 |
 | [PyJWT](https://github.com/jpadilla/pyjwt) | `aws_cognito_kit` (Python) | MIT |
